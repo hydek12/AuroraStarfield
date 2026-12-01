@@ -25,7 +25,7 @@ If signature verification reports Finder metadata, rebuild in a local folder out
 
 ## Install, preview, and remove
 
-1. Double-click `AuroraStarfield.saver` in Finder and choose installation for the current user.
+1. If you downloaded a release ZIP, unzip it first. Double-click `AuroraStarfield.saver` in Finder and choose installation for the current user.
 2. Open System Settings and search for **Screen Saver**. Select **Aurora Starfield** to see the inline preview. On macOS 27.2.1, open **Wallpaper → Screen Saver…**.
 3. Click **Done** to close the inline preview. Move the pointer or press a key to dismiss the full-screen saver during normal use. macOS controls when the saver starts automatically and whether a password is required afterward.
 
@@ -36,7 +36,12 @@ To replace an earlier build, select another screen saver, then open the new bund
 - **Perspective** — Each star has a position and depth. As its depth decreases, its projected point moves outward from the center, grows, and brightens. Stars respawn at the far plane after passing the near plane.
 - **Trails and color** — AppKit draws each star and a short line toward its deeper projected position. A weighted palette gives most stars cool tones with occasional amber accents.
 - **Animation** — The view requests a 60 Hz update interval and advances by elapsed time. It caps the elapsed step to limit jumps after a stall and uses fewer stars in the preview.
-- **Reduce Motion** — When enabled in macOS Accessibility settings, the stars stay in place and trails are hidden. About a quarter of the visible stars are picked when the still field first appears. They take turns in a shuffled order. Each star fades out completely, stays dark for 250 ms, and fades back to its original brightness at the same rate. A random pause of 50 ms to 3 seconds follows full recovery before the next star begins. After all visible members of the subset have had a turn, the order is shuffled again. A new still field appears at randomly selected intervals of 90 to 210 seconds. The outgoing and incoming fields crossfade over the same four seconds, with individual star fades paused during the crossfade.
+## Reduce Motion
+
+Turn on **System Settings → Accessibility → Display → Reduce motion** to use a still starfield with no trails. With Reduce Motion off, Aurora Starfield keeps its original outward flight and trails.
+
+- **Single-star fades.** Each still field picks about 25% of its visible stars. They take turns in shuffled order. One star fades out completely, stays dark for 250 ms, then fades back to its original brightness at the same rate. Once it has fully recovered, the next star waits a random 50 ms to 3 seconds before starting. The order is reshuffled after the subset has had a turn.
+- **Field crossfades.** Each replacement is scheduled after a randomly selected interval of 90 to 210 seconds. Over four seconds, the old field fades out at the same rate the new field fades in. Individual star fades pause during the transition and resume with the new field's own subset.
 
 `Sources/AuroraStarfieldView.swift` contains the renderer and animation lifecycle. `Sources/Info.plist` identifies the principal class that macOS loads from the bundle.
 
