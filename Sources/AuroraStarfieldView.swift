@@ -9,33 +9,65 @@ final class AuroraStarfieldView: ScreenSaverView {
         var depth: CGFloat
         let color: Int
 
-        init(depth: CGFloat) {
-            x = .random(in: -1...1)
-            y = .random(in: -1...1)
+        init(depth: CGFloat, x: CGFloat = .random(in: -1...1), y: CGFloat = .random(in: -1...1),
+             color: Int = .random(in: 0..<12)) {
+            self.x = x
+            self.y = y
             self.depth = depth
-            color = Int.random(in: 0..<12)
+            self.color = color
         }
     }
 
-    private struct StarFade {
-        static let darkHold: TimeInterval = 0.25
+    private struct StarTwinkle {
         let index: Int
         let start: TimeInterval
-        let fadeDuration: TimeInterval
+        let duration: TimeInterval
 
-        var end: TimeInterval { start + 2 * fadeDuration + Self.darkHold }
+        var end: TimeInterval { start + duration }
 
-        func brightness(at now: TimeInterval) -> CGFloat {
-            let elapsed = now - start
-            let darkness = min(elapsed, end - now) / fadeDuration
-            let t = CGFloat(max(0, min(1, darkness)))
-            return 1 - t * t * (3 - 2 * t)
+        func intensity(at now: TimeInterval) -> CGFloat {
+            let progress = CGFloat(max(0, min(1, (now - start) / duration)))
+            let phase = progress < 0.3 ? progress / 0.3 : (1 - progress) / 0.7
+            return phase * phase * (3 - 2 * phase)
+        }
+    }
+
+    private struct ConstellationFigure: Decodable {
+        let name: String
+        let points: [[CGFloat]]
+        let paths: [[Int]]
+    }
+
+    private static let constellations: [ConstellationFigure] = {
+        let bundle = Bundle(for: AuroraStarfieldView.self)
+        guard let url = bundle.url(forResource: "Constellations", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let catalog = try? JSONDecoder().decode([String: ConstellationFigure].self, from: data) else { return [] }
+        return Array(catalog.values)
+    }()
+
+    private struct SkyFeature {
+        let id = UUID()
+        let members: Set<Int>
+        let neighbors: Set<Int>
+        let core: NSRect
+        let clearing: NSRect
+        let name: String
+        let paths: [[NSPoint]]
+        let labelPosition: NSPoint
+        var object: (body: AstronomicalObject, center: NSPoint, radius: CGFloat)?
+
+        func backgroundOpacity(for star: Star, at index: Int) -> CGFloat {
+            let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
+            if members.contains(index) || !clearing.contains(position) { return 1 }
+            return neighbors.contains(index) && !core.contains(position) ? 1 : 0
         }
     }
 
     private struct FieldTransition {
         static let duration: TimeInterval = 4
-        let incomingStars: [Star]
+        let replacements: [Int: Star]
+        let skyFeatures: [SkyFeature]
         let start: TimeInterval
 
         func progress(at now: TimeInterval) -> CGFloat {
@@ -51,13 +83,15 @@ final class AuroraStarfieldView: ScreenSaverView {
         NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1)
     ]
     private var stars: [Star] = []
-    private var fadeCandidates: [Int] = []
-    private var remainingFadeTurns: [Int] = []
-    private var fade: StarFade?
-    private var previousFadeIndex: Int?
-    private var nextFadeTime: TimeInterval?
+    private var twinkleBounds: NSRect?
+    private var twinkleCandidates: [Int] = []
+    private var remainingTwinkleTurns: [Int] = []
+    private var twinkle: StarTwinkle?
+    private var previousTwinkleIndex: Int?
+    private var nextTwinkleTime: TimeInterval?
     private var nextFieldTime: TimeInterval?
     private var fieldTransition: FieldTransition?
+    private var skyFeatures: [SkyFeature] = []
     private var lastFrame: TimeInterval?
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -96,6 +130,7 @@ final class AuroraStarfieldView: ScreenSaverView {
             return
         }
         if nextFieldTime != nil { resetReducedMotion() }
+        if !skyFeatures.isEmpty { skyFeatures.removeAll() }
         let distance = CGFloat(delta) * 0.29
         for index in stars.indices {
             stars[index].depth -= distance
@@ -110,93 +145,225 @@ final class AuroraStarfieldView: ScreenSaverView {
         (0..<count).map { _ in Star(depth: .random(in: 0.15...1)) }
     }
 
+    private func constellationLabelFont(focalLength: CGFloat) -> NSFont {
+        NSFont.systemFont(ofSize: max(12, min(19, focalLength * 0.042)), weight: .medium)
+    }
+
+    private func placeFigure(_ figure: ConstellationFigure, in interior: NSRect,
+                                    focalLength: CGFloat, sizeFraction: CGFloat, avoiding: [SkyFeature],
+                                    includesLabel: Bool = true)
+        -> (points: [NSPoint], clearing: NSRect, core: NSRect, label: NSPoint)? {
+        let scale = min(interior.width, interior.height) * sizeFraction / focalLength
+        let points = figure.points.map { NSPoint(x: $0[0] * scale, y: $0[1] * scale) }
+        guard !points.isEmpty else { return nil }
+        let x = points.map(\.x)
+        let y = points.map(\.y)
+        let footprint = NSRect(x: x.min()!, y: y.min()!, width: x.max()! - x.min()!, height: y.max()! - y.min()!)
+        let label = NSPoint(x: footprint.midX, y: footprint.minY)
+        var occupied = footprint
+        if includesLabel {
+            let labelSize = (figure.name as NSString).size(withAttributes: [.font: constellationLabelFont(focalLength: focalLength)])
+            let labelFrame = NSRect(x: label.x - labelSize.width / (2 * focalLength),
+                                    y: label.y - (labelSize.height + 9) / focalLength,
+                                    width: labelSize.width / focalLength, height: labelSize.height / focalLength)
+            occupied = occupied.union(labelFrame)
+        }
+        let padding: CGFloat = (includesLabel ? 7 : 4) / focalLength
+        let core = occupied.insetBy(dx: -padding, dy: -padding)
+        let margin = includesLabel ? max(18 / focalLength, 0.07) : 5 / focalLength
+        let clearing = core.insetBy(dx: -margin, dy: -margin)
+        let halfWidth = interior.width / (2 * focalLength)
+        let halfHeight = interior.height / (2 * focalLength)
+        let minX = -halfWidth - clearing.minX, maxX = halfWidth - clearing.maxX
+        let minY = -halfHeight - clearing.minY, maxY = halfHeight - clearing.maxY
+        guard minX <= maxX, minY <= maxY else { return nil }
+        for _ in 0..<24 {
+            let dx = CGFloat.random(in: minX...maxX), dy = CGFloat.random(in: minY...maxY)
+            let candidate = clearing.offsetBy(dx: dx, dy: dy)
+            guard !avoiding.contains(where: { $0.clearing.intersects(candidate) }) else { continue }
+            return (points.map { NSPoint(x: $0.x + dx, y: $0.y + dy) },
+                    candidate, core.offsetBy(dx: dx, dy: dy), NSPoint(x: label.x + dx, y: label.y + dy))
+        }
+        return nil
+    }
+
+    private func makeTransition(at now: TimeInterval) -> FieldTransition? {
+        let interior = bounds.insetBy(dx: 7, dy: 7)
+        guard interior.width > 0, interior.height > 0 else { return nil }
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let focalLength = min(bounds.width, bounds.height) * 0.47
+        let visible = stars.indices.filter { index in
+            let star = stars[index]
+            return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
+        }
+        guard !visible.isEmpty else { return nil }
+        let lingering = skyFeatures.filter { feature in
+            let lingerChance = feature.object == nil ? 5 : 25
+            return Int.random(in: 0..<100) < lingerChance
+        }
+        let retainedMembers = Set(lingering.flatMap { $0.members })
+        let outgoingMembers = Set(skyFeatures.flatMap { $0.members }).subtracting(retainedMembers)
+        let additional = visible.filter { !outgoingMembers.contains($0) && !retainedMembers.contains($0) }.shuffled()
+        let reveal = Int.random(in: 0..<200)
+        let figure = skyFeatures.count < 3 && reveal < 2 ? Self.constellations.randomElement() : nil
+        let object = skyFeatures.count < 3 && reveal == 2 ? AstronomicalObject.catalog.randomElement() : nil
+        let placement = figure.flatMap {
+            $0.points.count <= outgoingMembers.count + additional.count
+                ? placeFigure($0, in: interior, focalLength: focalLength,
+                              sizeFraction: .random(in: 0.1683...0.2079), avoiding: skyFeatures) : nil
+        }
+        let pattern = placement?.points ?? []
+        let count = max(outgoingMembers.count, pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
+        let selected = Array(outgoingMembers.shuffled() + additional.prefix(count - outgoingMembers.count))
+        let replacements = Dictionary(uniqueKeysWithValues: selected.enumerated().map { offset, index in
+            if offset < pattern.count {
+                let point = pattern[offset]
+                return (index, Star(depth: 0.25, x: point.x * 0.25, y: point.y * 0.25, color: 0))
+            }
+            let depth = CGFloat.random(in: 0.15...1)
+            let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
+            let vertical = min(1, interior.height * 0.5 * depth / focalLength)
+            return (index, Star(depth: depth, x: .random(in: -horizontal...horizontal),
+                                y: .random(in: -vertical...vertical)))
+        })
+
+        var nextFeatures = lingering
+        if let figure, let placement {
+            let neighbors = additional.lazy.filter { index in
+                guard replacements[index] == nil else { return false }
+                let star = self.stars[index]
+                let point = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
+                return placement.clearing.contains(point) && !placement.core.contains(point)
+            }.prefix(3)
+            nextFeatures.append(SkyFeature(members: Set(selected.prefix(pattern.count)),
+                                                   neighbors: Set(neighbors), core: placement.core,
+                                                   clearing: placement.clearing, name: figure.name,
+                                                   paths: figure.paths.map { path in path.map { pattern[$0] } },
+                                                   labelPosition: placement.label))
+        }
+        if let object {
+            let footprint = ConstellationFigure(name: object.name, points: [[-0.5, -0.5], [0.5, 0.5]], paths: [])
+            if let position = placeFigure(footprint, in: interior, focalLength: focalLength,
+                                          sizeFraction: 0.0575, avoiding: skyFeatures, includesLabel: false) {
+                let low = position.points[0], high = position.points[1]
+                let center = NSPoint(x: (low.x + high.x) / 2, y: (low.y + high.y) / 2)
+                nextFeatures.append(SkyFeature(members: [], neighbors: [], core: position.core,
+                                               clearing: position.clearing, name: object.name, paths: [],
+                                               labelPosition: position.label,
+                                               object: (object, center, (high.x - low.x) * 0.30)))
+            }
+        }
+        return FieldTransition(replacements: replacements, skyFeatures: nextFeatures, start: now)
+    }
+
     private func resetReducedMotion() {
-        if fade != nil || fieldTransition != nil { needsDisplay = true }
-        fade = nil
-        nextFadeTime = nil
-        fadeCandidates.removeAll()
-        remainingFadeTurns.removeAll()
-        previousFadeIndex = nil
+        if twinkle != nil || fieldTransition != nil { needsDisplay = true }
+        twinkle = nil
+        nextTwinkleTime = nil
+        twinkleBounds = nil
+        twinkleCandidates.removeAll()
+        remainingTwinkleTurns.removeAll()
+        previousTwinkleIndex = nil
         nextFieldTime = nil
         fieldTransition = nil
     }
 
     private func advanceReducedMotion(at now: TimeInterval) {
         if nextFieldTime == nil {
-            nextFieldTime = now + .random(in: 90...210)
+            nextFieldTime = now + .random(in: 25...45)
         }
         if let transition = fieldTransition {
             if now >= transition.start + FieldTransition.duration {
-                stars = transition.incomingStars
+                for (index, star) in transition.replacements {
+                    stars[index] = star
+                }
                 resetReducedMotion()
-                nextFieldTime = transition.start + .random(in: 90...210)
+                skyFeatures = transition.skyFeatures
+                nextFieldTime = transition.start + .random(in: 25...45)
             }
             needsDisplay = true
             return
         }
         guard let nextFieldTime else { return }
         if now >= nextFieldTime {
-            fade = nil
-            fieldTransition = FieldTransition(incomingStars: makeField(count: stars.count), start: now)
+            guard let transition = makeTransition(at: now) else {
+                self.nextFieldTime = now + .random(in: 25...45)
+                return
+            }
+            twinkle = nil
+            fieldTransition = transition
             needsDisplay = true
             return
         }
-        advanceFade(at: now, before: nextFieldTime)
+        advanceTwinkle(at: now, before: nextFieldTime)
     }
 
-    private func advanceFade(at now: TimeInterval, before deadline: TimeInterval) {
-        if let fade {
-            if now >= fade.end {
-                self.fade = nil
-                nextFadeTime = now + .random(in: 0.05...3.0)
+    private func advanceTwinkle(at now: TimeInterval, before deadline: TimeInterval) {
+        if let twinkle {
+            if now >= twinkle.end {
+                self.twinkle = nil
+                nextTwinkleTime = now + .random(in: 0.05...3.0)
             }
             needsDisplay = true
             return
         }
-        guard let nextFadeTime else {
-            self.nextFadeTime = now + .random(in: 0.7...1.6)
+        guard let nextTwinkleTime else {
+            self.nextTwinkleTime = now + .random(in: 0.7...1.6)
             needsDisplay = true
             return
         }
-        guard now >= nextFadeTime else { return }
-        let fadeDuration = TimeInterval.random(in: 0.75...1.25)
-        guard now + 2 * fadeDuration + StarFade.darkHold <= deadline else {
-            self.nextFadeTime = deadline
+        guard now >= nextTwinkleTime else { return }
+        let duration = TimeInterval.random(in: 0.9...1.35)
+        guard now + duration <= deadline else {
+            self.nextTwinkleTime = deadline
             return
         }
 
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let focalLength = min(bounds.width, bounds.height) * 0.47
-        let interior = bounds.insetBy(dx: 5, dy: 5)
+        let interior = bounds.insetBy(dx: 7, dy: 7)
         guard interior.width > 0, interior.height > 0 else { return }
-        let isVisible: (Int) -> Bool = { index in
-            let star = self.stars[index]
-            return interior.contains(self.project(star, depth: star.depth, center: center, focalLength: focalLength))
-        }
-        if fadeCandidates.isEmpty {
-            let visibleStars = stars.indices.filter(isVisible)
-            guard !visibleStars.isEmpty else {
-                self.nextFadeTime = now + 1
-                return
+        if twinkleBounds != bounds {
+            let visible = stars.indices.compactMap { index -> (Int, NSPoint)? in
+                let star = stars[index]
+                let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
+                let haloMargin = 8 / focalLength
+                if self.skyFeatures.contains(where: { $0.members.contains(index) ||
+                    $0.clearing.insetBy(dx: -haloMargin, dy: -haloMargin).contains(position) }) { return nil }
+                let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
+                return interior.contains(point) ? (index, point) : nil
             }
-            fadeCandidates = Array(visibleStars.shuffled().prefix(max(1, visibleStars.count / 4)))
+            let minimumSpacing = max(24, min(bounds.width, bounds.height) * 0.04)
+            let minimumDistanceSquared = minimumSpacing * minimumSpacing
+            let limit = max(1, visible.count / 4)
+            var selected: [(Int, NSPoint)] = []
+            for candidate in visible.shuffled() {
+                let hasNeighbor = selected.contains { _, point in
+                    let dx = candidate.1.x - point.x
+                    let dy = candidate.1.y - point.y
+                    return dx * dx + dy * dy < minimumDistanceSquared
+                }
+                if !hasNeighbor { selected.append(candidate) }
+                if selected.count == limit { break }
+            }
+            twinkleCandidates = selected.map { $0.0 }
+            remainingTwinkleTurns.removeAll()
+            twinkleBounds = bounds
         }
 
-        var nextTurn = remainingFadeTurns.firstIndex(where: isVisible)
-        if nextTurn == nil {
-            remainingFadeTurns = fadeCandidates.filter(isVisible).shuffled()
-            if remainingFadeTurns.count > 1, remainingFadeTurns.first == previousFadeIndex {
-                remainingFadeTurns.swapAt(0, 1)
+        if remainingTwinkleTurns.isEmpty {
+            remainingTwinkleTurns = twinkleCandidates.shuffled()
+            if remainingTwinkleTurns.count > 1, remainingTwinkleTurns.first == previousTwinkleIndex {
+                remainingTwinkleTurns.swapAt(0, 1)
             }
-            nextTurn = remainingFadeTurns.indices.first
         }
-        guard let nextTurn else {
-            self.nextFadeTime = now + 1
+        guard let nextTurn = remainingTwinkleTurns.indices.first else {
+            self.nextTwinkleTime = now + 1
             return
         }
-        let index = remainingFadeTurns.remove(at: nextTurn)
-        previousFadeIndex = index
-        fade = StarFade(index: index, start: now, fadeDuration: fadeDuration)
+        let index = remainingTwinkleTurns.remove(at: nextTurn)
+        previousTwinkleIndex = index
+        twinkle = StarTwinkle(index: index, start: now, duration: duration)
         needsDisplay = true
     }
 
@@ -207,44 +374,121 @@ final class AuroraStarfieldView: ScreenSaverView {
 
         let showTrails = !reduceMotion
         let now = lastFrame ?? 0
-        if !showTrails, let transition = fieldTransition {
-            let progress = transition.progress(at: now)
-            drawField(stars, opacity: 1 - progress, showTrails: false, activeFade: nil, now: now)
-            drawField(transition.incomingStars, opacity: progress, showTrails: false, activeFade: nil, now: now)
-        } else {
-            drawField(stars, opacity: 1, showTrails: showTrails, activeFade: showTrails ? nil : fade, now: now)
-        }
-    }
-
-    private func drawField(_ field: [Star], opacity: CGFloat, showTrails: Bool,
-                           activeFade: StarFade?, now: TimeInterval) {
-        guard opacity > 0 else { return }
+        let transition = showTrails ? nil : fieldTransition
+        let progress = transition?.progress(at: now) ?? 0
+        let activeTwinkle = showTrails || transition != nil ? nil : twinkle
+        let intensity = activeTwinkle?.intensity(at: now) ?? 0
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let focalLength = min(bounds.width, bounds.height) * 0.47
         let visible = bounds.insetBy(dx: -8, dy: -8)
-        let brightness = activeFade?.brightness(at: now) ?? 1
 
-        for (index, star) in field.enumerated() {
-            let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
-            guard visible.contains(point) else { continue }
-            let proximity = 1 - star.depth
-            let radius = 0.4 + proximity * 1.65
-            let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
-            if showTrails {
-                let tail = project(star, depth: star.depth + 0.035, center: center, focalLength: focalLength)
-                let trail = NSBezierPath()
-                trail.move(to: tail)
-                trail.line(to: point)
-                trail.lineWidth = radius
-                trail.lineCapStyle = .round
-                color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
-                trail.stroke()
+        if !showTrails {
+            for figure in skyFeatures {
+                let stays = transition?.skyFeatures.contains { $0.id == figure.id } ?? true
+                drawSkyFeature(figure, center: center, focalLength: focalLength, opacity: stays ? 1 : 1 - progress)
             }
-            let alpha = (0.25 + proximity * 0.75) * opacity
-            color.withAlphaComponent(index == activeFade?.index ? alpha * brightness : alpha).setFill()
-            NSBezierPath(ovalIn: NSRect(x: point.x - radius, y: point.y - radius,
-                                       width: radius * 2, height: radius * 2)).fill()
+            for figure in transition?.skyFeatures ?? [] where !skyFeatures.contains(where: { $0.id == figure.id }) {
+                drawSkyFeature(figure, center: center, focalLength: focalLength, opacity: progress)
+            }
         }
+
+        for (index, star) in stars.enumerated() {
+            let oldOpacity: CGFloat = !showTrails && skyFeatures.contains {
+                $0.backgroundOpacity(for: star, at: index) == 0
+            } ? 0 : 1
+            if let transition {
+                let incoming = transition.replacements[index] ?? star
+                let newOpacity: CGFloat = transition.skyFeatures.contains {
+                    $0.backgroundOpacity(for: incoming, at: index) == 0
+                } ? 0 : 1
+                if transition.replacements[index] != nil {
+                    drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                             opacity: oldOpacity * (1 - progress), showTrails: false, pulse: 0)
+                    drawStar(incoming, center: center, focalLength: focalLength, visible: visible,
+                             opacity: newOpacity * progress, showTrails: false, pulse: 0)
+                } else {
+                    drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                             opacity: oldOpacity * (1 - progress) + newOpacity * progress,
+                             showTrails: false, pulse: 0)
+                }
+            } else {
+                drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                         opacity: oldOpacity, showTrails: showTrails,
+                         pulse: index == activeTwinkle?.index ? intensity : 0)
+            }
+        }
+    }
+
+    private func drawSkyFeature(_ figure: SkyFeature, center: NSPoint,
+                                   focalLength: CGFloat, opacity: CGFloat) {
+        guard opacity > 0 else { return }
+        if let object = figure.object {
+            object.body.draw(center: NSPoint(x: center.x + object.center.x * focalLength,
+                                             y: center.y + object.center.y * focalLength),
+                             radius: object.radius * focalLength, opacity: opacity)
+            return
+        }
+
+        let path = NSBezierPath()
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        for trace in figure.paths {
+            guard let first = trace.first else { continue }
+            path.move(to: NSPoint(x: center.x + first.x * focalLength, y: center.y + first.y * focalLength))
+            for point in trace.dropFirst() {
+                path.line(to: NSPoint(x: center.x + point.x * focalLength, y: center.y + point.y * focalLength))
+            }
+        }
+        let ink = NSColor(srgbRed: 0.52, green: 0.73, blue: 1, alpha: 1)
+        path.lineWidth = 4
+        ink.withAlphaComponent(0.10 * opacity).setStroke()
+        path.stroke()
+        path.lineWidth = 1.2
+        ink.withAlphaComponent(0.58 * opacity).setStroke()
+        path.stroke()
+
+        let label = figure.name as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: constellationLabelFont(focalLength: focalLength),
+            .foregroundColor: ink.withAlphaComponent(0.8 * opacity)
+        ]
+        let size = label.size(withAttributes: attributes)
+        let x = center.x + figure.labelPosition.x * focalLength - size.width / 2
+        let y = center.y + figure.labelPosition.y * focalLength - size.height - 9
+        label.draw(at: NSPoint(x: x, y: y), withAttributes: attributes)
+    }
+
+    private func drawStar(_ star: Star, center: NSPoint, focalLength: CGFloat, visible: NSRect,
+                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat) {
+        guard opacity > 0 else { return }
+        let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
+        guard visible.contains(point) else { return }
+        let proximity = 1 - star.depth
+        let radius = 0.4 + proximity * 1.65
+        let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
+        if showTrails {
+            let tail = project(star, depth: star.depth + 0.035, center: center, focalLength: focalLength)
+            let trail = NSBezierPath()
+            trail.move(to: tail)
+            trail.line(to: point)
+            trail.lineWidth = radius
+            trail.lineCapStyle = .round
+            color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
+            trail.stroke()
+        }
+        if pulse > 0 {
+            for ring in [1.0, 0.7, 0.45] {
+                let glowRadius = radius + 5 * ring * pulse
+                color.withAlphaComponent(0.23 * pulse).setFill()
+                NSBezierPath(ovalIn: NSRect(x: point.x - glowRadius, y: point.y - glowRadius,
+                                           width: 2 * glowRadius, height: 2 * glowRadius)).fill()
+            }
+        }
+        let alpha = 0.25 + proximity * 0.75
+        let coreRadius = radius + 1.15 * pulse
+        color.withAlphaComponent((alpha + (1 - alpha) * pulse) * opacity).setFill()
+        NSBezierPath(ovalIn: NSRect(x: point.x - coreRadius, y: point.y - coreRadius,
+                                   width: coreRadius * 2, height: coreRadius * 2)).fill()
     }
 
     private func project(_ star: Star, depth: CGFloat, center: NSPoint, focalLength: CGFloat) -> NSPoint {
