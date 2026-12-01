@@ -18,19 +18,18 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     private struct StarFade {
+        static let darkHold: TimeInterval = 0.25
         let index: Int
         let start: TimeInterval
-        let dimDuration: TimeInterval
-        let recoveryDuration: TimeInterval
-        let depth: CGFloat
+        let fadeDuration: TimeInterval
+
+        var end: TimeInterval { start + 2 * fadeDuration + Self.darkHold }
 
         func brightness(at now: TimeInterval) -> CGFloat {
             let elapsed = now - start
-            let progress = elapsed < dimDuration
-                ? elapsed / dimDuration
-                : 1 - (elapsed - dimDuration) / recoveryDuration
-            let t = CGFloat(max(0, min(1, progress)))
-            return 1 - depth * t * t * (3 - 2 * t)
+            let darkness = min(elapsed, end - now) / fadeDuration
+            let t = CGFloat(max(0, min(1, darkness)))
+            return 1 - t * t * (3 - 2 * t)
         }
     }
 
@@ -147,9 +146,9 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     private func advanceFade(at now: TimeInterval, before deadline: TimeInterval) {
         if let fade {
-            if now >= fade.start + fade.dimDuration + fade.recoveryDuration {
+            if now >= fade.end {
                 self.fade = nil
-                nextFadeTime = now + .random(in: 1.0...3.2)
+                nextFadeTime = now + .random(in: 0.05...3.0)
             }
             needsDisplay = true
             return
@@ -160,9 +159,8 @@ final class AuroraStarfieldView: ScreenSaverView {
             return
         }
         guard now >= nextFadeTime else { return }
-        let dimDuration = TimeInterval.random(in: 0.75...1.25)
-        let recoveryDuration = TimeInterval.random(in: 2.2...3.6)
-        guard now + dimDuration + recoveryDuration <= deadline else {
+        let fadeDuration = TimeInterval.random(in: 0.75...1.25)
+        guard now + 2 * fadeDuration + StarFade.darkHold <= deadline else {
             self.nextFadeTime = deadline
             return
         }
@@ -198,8 +196,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         let index = remainingFadeTurns.remove(at: nextTurn)
         previousFadeIndex = index
-        fade = StarFade(index: index, start: now, dimDuration: dimDuration,
-                        recoveryDuration: recoveryDuration, depth: .random(in: 0.42...0.65))
+        fade = StarFade(index: index, start: now, fadeDuration: fadeDuration)
         needsDisplay = true
     }
 
