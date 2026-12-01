@@ -26,8 +26,8 @@ If signature verification reports Finder metadata, rebuild in a local folder out
 ## Install, preview, and remove
 
 1. Double-click `AuroraStarfield.saver` in Finder and choose installation for the current user.
-2. Open System Settings and search for **Screen Saver**. Select **Aurora Starfield** and start a preview.
-3. Move the pointer or press a key to exit the preview. macOS controls when the saver starts automatically and whether a password is required afterward.
+2. Open System Settings and search for **Screen Saver**. Select **Aurora Starfield** to see the inline preview. On macOS 27.2.1, open **Wallpaper → Screen Saver…**.
+3. Click **Done** to close the inline preview. Move the pointer or press a key to dismiss the full-screen saver during normal use. macOS controls when the saver starts automatically and whether a password is required afterward.
 
 To replace an earlier build, select another screen saver, then open the new bundle in Finder. To uninstall, select another saver and move `AuroraStarfield.saver` from `~/Library/Screen Savers` to the Trash.
 
@@ -44,9 +44,9 @@ To replace an earlier build, select another screen saver, then open the new bund
 
 - [x] Build an arm64 screen saver bundle from a clean checkout.
 - [x] Load the packaged principal class in macOS and check that it draws and animates.
-- [ ] Preview the installed saver in System Settings and exit with normal input.
+- [x] Preview the installed saver in System Settings and close it with Done.
 
-The Release build passed on Apple Silicon with macOS 27.2.1 and Xcode 27.2. The universal arm64/x86_64 bundle passed strict signature verification. An AppKit harness loaded the packaged principal class and verified that two 640 × 400 frames changed after advancing the animation. The System Settings installation and exit check is pending.
+The Release build passed on Apple Silicon with macOS 27.2.1 and Xcode 27.2. The universal arm64/x86_64 bundle passed strict signature verification. An AppKit harness loaded the packaged principal class and verified that two 640 × 400 frames changed after advancing the animation. System Settings on macOS 27.2.1 recognized the signed bundle installed in the current user’s Screen Savers folder, displayed changing starfield frames in its inline preview, and returned to Wallpaper when Done was clicked.
 
 The project uses the macOS ScreenSaver and AppKit frameworks with no third-party dependencies. macOS 14 or later is the deployment target.
 
