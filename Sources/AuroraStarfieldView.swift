@@ -140,6 +140,35 @@ final class AuroraStarfieldView: ScreenSaverView {
         (0..<count).map { _ in Star(depth: .random(in: 0.15...1)) }
     }
 
+    private func constellationLabelFont(focalLength: CGFloat) -> NSFont {
+        NSFont.systemFont(ofSize: max(12, min(19, focalLength * 0.042)), weight: .medium)
+    }
+
+    private func placeConstellation(_ figure: ConstellationFigure, in interior: NSRect,
+                                    focalLength: CGFloat) -> (points: [NSPoint], clearing: NSRect, label: NSPoint)? {
+        let scale = min(interior.width, interior.height) * 0.42 / focalLength
+        let points = figure.points.map { NSPoint(x: $0[0] * scale, y: $0[1] * scale) }
+        guard !points.isEmpty else { return nil }
+        let x = points.map(\.x)
+        let y = points.map(\.y)
+        let footprint = NSRect(x: x.min()!, y: y.min()!, width: x.max()! - x.min()!, height: y.max()! - y.min()!)
+        let labelSize = (figure.name as NSString).size(withAttributes: [.font: constellationLabelFont(focalLength: focalLength)])
+        let label = NSPoint(x: footprint.midX, y: footprint.minY)
+        let labelFrame = NSRect(x: label.x - labelSize.width / (2 * focalLength),
+                                y: label.y - (labelSize.height + 9) / focalLength,
+                                width: labelSize.width / focalLength, height: labelSize.height / focalLength)
+        let margin = max(16 / focalLength, 0.06)
+        let clearing = footprint.union(labelFrame).insetBy(dx: -margin, dy: -margin)
+        let halfWidth = interior.width / (2 * focalLength)
+        let halfHeight = interior.height / (2 * focalLength)
+        let minX = -halfWidth - clearing.minX, maxX = halfWidth - clearing.maxX
+        let minY = -halfHeight - clearing.minY, maxY = halfHeight - clearing.maxY
+        guard minX <= maxX, minY <= maxY else { return nil }
+        let dx = CGFloat.random(in: minX...maxX), dy = CGFloat.random(in: minY...maxY)
+        return (points.map { NSPoint(x: $0.x + dx, y: $0.y + dy) },
+                clearing.offsetBy(dx: dx, dy: dy), NSPoint(x: label.x + dx, y: label.y + dy))
+    }
+
     private func makeTransition(at now: TimeInterval) -> FieldTransition? {
         let interior = bounds.insetBy(dx: 7, dy: 7)
         guard interior.width > 0, interior.height > 0 else { return nil }
@@ -151,16 +180,18 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         guard !visible.isEmpty else { return nil }
         let figure = Int.random(in: 0..<100) == 0 ? Self.constellations.randomElement() : nil
-        let pattern = figure.map { $0.points.count <= visible.count ? $0.points : [] } ?? []
+        let placement = figure.flatMap {
+            $0.points.count <= visible.count ? placeConstellation($0, in: interior, focalLength: focalLength) : nil
+        }
+        let pattern = placement?.points ?? []
         let outgoingMembers = constellation?.members ?? []
         let count = max(outgoingMembers.count, pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
         let additional = visible.filter { !outgoingMembers.contains($0) }.shuffled()
         let selected = Array(outgoingMembers.shuffled() + additional.prefix(count - outgoingMembers.count))
-        let scale = min(interior.width, interior.height) * 0.7 / focalLength
         let replacements = Dictionary(uniqueKeysWithValues: selected.enumerated().map { offset, index in
             if offset < pattern.count {
                 let point = pattern[offset]
-                return (index, Star(depth: 0.25, x: point[0] * scale * 0.25, y: point[1] * scale * 0.25, color: 0))
+                return (index, Star(depth: 0.25, x: point.x * 0.25, y: point.y * 0.25, color: 0))
             }
             let depth = CGFloat.random(in: 0.15...1)
             let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
@@ -170,19 +201,12 @@ final class AuroraStarfieldView: ScreenSaverView {
         })
 
         var incoming: Constellation?
-        if let figure, !pattern.isEmpty {
-            let x = pattern.map { $0[0] * scale }
-            let y = pattern.map { $0[1] * scale }
-            let left = x.min()!, bottom = y.min()!
-            let footprint = NSRect(x: left, y: bottom, width: x.max()! - left, height: y.max()! - bottom)
-            let margin = max(32 / focalLength, 0.12)
+        if let figure, let placement {
             incoming = Constellation(members: Set(selected.prefix(pattern.count)),
-                                     clearing: footprint.insetBy(dx: -margin, dy: -margin),
+                                     clearing: placement.clearing,
                                      name: figure.name,
-                                     paths: figure.paths.map { path in
-                                         path.map { NSPoint(x: x[$0], y: y[$0]) }
-                                     },
-                                     labelPosition: NSPoint(x: footprint.midX, y: footprint.minY))
+                                     paths: figure.paths.map { path in path.map { pattern[$0] } },
+                                     labelPosition: placement.label)
         }
         return FieldTransition(replacements: replacements, constellation: incoming, start: now)
     }
@@ -372,7 +396,7 @@ final class AuroraStarfieldView: ScreenSaverView {
 
         let label = figure.name as NSString
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: max(12, min(22, focalLength * 0.047)), weight: .medium),
+            .font: constellationLabelFont(focalLength: focalLength),
             .foregroundColor: ink.withAlphaComponent(0.8 * opacity)
         ]
         let size = label.size(withAttributes: attributes)
