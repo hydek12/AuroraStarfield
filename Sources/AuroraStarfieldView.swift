@@ -46,7 +46,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         return Array(catalog.values)
     }()
 
-    private struct Constellation {
+    private struct SkyFeature {
         let id = UUID()
         let members: Set<Int>
         let neighbors: Set<Int>
@@ -55,6 +55,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let name: String
         let paths: [[NSPoint]]
         let labelPosition: NSPoint
+        var object: (body: AstronomicalObject, center: NSPoint, radius: CGFloat)?
 
         func backgroundOpacity(for star: Star, at index: Int) -> CGFloat {
             let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
@@ -66,7 +67,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     private struct FieldTransition {
         static let duration: TimeInterval = 4
         let replacements: [Int: Star]
-        let constellations: [Constellation]
+        let skyFeatures: [SkyFeature]
         let start: TimeInterval
 
         func progress(at now: TimeInterval) -> CGFloat {
@@ -90,7 +91,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var nextTwinkleTime: TimeInterval?
     private var nextFieldTime: TimeInterval?
     private var fieldTransition: FieldTransition?
-    private var constellations: [Constellation] = []
+    private var skyFeatures: [SkyFeature] = []
     private var lastFrame: TimeInterval?
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -129,7 +130,7 @@ final class AuroraStarfieldView: ScreenSaverView {
             return
         }
         if nextFieldTime != nil { resetReducedMotion() }
-        if !constellations.isEmpty { constellations.removeAll() }
+        if !skyFeatures.isEmpty { skyFeatures.removeAll() }
         let distance = CGFloat(delta) * 0.29
         for index in stars.indices {
             stars[index].depth -= distance
@@ -148,10 +149,10 @@ final class AuroraStarfieldView: ScreenSaverView {
         NSFont.systemFont(ofSize: max(12, min(19, focalLength * 0.042)), weight: .medium)
     }
 
-    private func placeConstellation(_ figure: ConstellationFigure, in interior: NSRect,
-                                    focalLength: CGFloat, avoiding: [Constellation])
+    private func placeFigure(_ figure: ConstellationFigure, in interior: NSRect,
+                                    focalLength: CGFloat, sizeFraction: CGFloat, avoiding: [SkyFeature])
         -> (points: [NSPoint], clearing: NSRect, core: NSRect, label: NSPoint)? {
-        let scale = min(interior.width, interior.height) * .random(in: 0.34...0.42) / focalLength
+        let scale = min(interior.width, interior.height) * sizeFraction / focalLength
         let points = figure.points.map { NSPoint(x: $0[0] * scale, y: $0[1] * scale) }
         guard !points.isEmpty else { return nil }
         let x = points.map(\.x)
@@ -190,14 +191,17 @@ final class AuroraStarfieldView: ScreenSaverView {
             return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
         }
         guard !visible.isEmpty else { return nil }
-        let lingering = constellations.filter { _ in Int.random(in: 0..<100) < 5 }
+        let lingering = skyFeatures.filter { $0.object == nil && Int.random(in: 0..<100) < 5 }
         let retainedMembers = Set(lingering.flatMap { $0.members })
-        let outgoingMembers = Set(constellations.flatMap { $0.members }).subtracting(retainedMembers)
+        let outgoingMembers = Set(skyFeatures.flatMap { $0.members }).subtracting(retainedMembers)
         let additional = visible.filter { !outgoingMembers.contains($0) && !retainedMembers.contains($0) }.shuffled()
-        let figure = constellations.count < 3 && Int.random(in: 0..<100) == 0 ? Self.constellations.randomElement() : nil
+        let reveal = Int.random(in: 0..<200)
+        let figure = skyFeatures.count < 3 && reveal < 2 ? Self.constellations.randomElement() : nil
+        let object = skyFeatures.count < 3 && reveal == 2 ? AstronomicalObject.catalog.randomElement() : nil
         let placement = figure.flatMap {
             $0.points.count <= outgoingMembers.count + additional.count
-                ? placeConstellation($0, in: interior, focalLength: focalLength, avoiding: constellations) : nil
+                ? placeFigure($0, in: interior, focalLength: focalLength,
+                              sizeFraction: .random(in: 0.306...0.378), avoiding: skyFeatures) : nil
         }
         let pattern = placement?.points ?? []
         let count = max(outgoingMembers.count, pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
@@ -214,7 +218,7 @@ final class AuroraStarfieldView: ScreenSaverView {
                                 y: .random(in: -vertical...vertical)))
         })
 
-        var nextConstellations = lingering
+        var nextFeatures = lingering
         if let figure, let placement {
             let neighbors = additional.lazy.filter { index in
                 guard replacements[index] == nil else { return false }
@@ -222,13 +226,25 @@ final class AuroraStarfieldView: ScreenSaverView {
                 let point = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
                 return placement.clearing.contains(point) && !placement.core.contains(point)
             }.prefix(3)
-            nextConstellations.append(Constellation(members: Set(selected.prefix(pattern.count)),
+            nextFeatures.append(SkyFeature(members: Set(selected.prefix(pattern.count)),
                                                    neighbors: Set(neighbors), core: placement.core,
                                                    clearing: placement.clearing, name: figure.name,
                                                    paths: figure.paths.map { path in path.map { pattern[$0] } },
                                                    labelPosition: placement.label))
         }
-        return FieldTransition(replacements: replacements, constellations: nextConstellations, start: now)
+        if let object {
+            let footprint = ConstellationFigure(name: object.name, points: [[-0.5, -0.5], [0.5, 0.5]], paths: [])
+            if let position = placeFigure(footprint, in: interior, focalLength: focalLength,
+                                          sizeFraction: 0.23, avoiding: skyFeatures) {
+                let low = position.points[0], high = position.points[1]
+                let center = NSPoint(x: (low.x + high.x) / 2, y: (low.y + high.y) / 2)
+                nextFeatures.append(SkyFeature(members: [], neighbors: [], core: position.core,
+                                               clearing: position.clearing, name: object.name, paths: [],
+                                               labelPosition: position.label,
+                                               object: (object, center, (high.x - low.x) * 0.30)))
+            }
+        }
+        return FieldTransition(replacements: replacements, skyFeatures: nextFeatures, start: now)
     }
 
     private func resetReducedMotion() {
@@ -253,7 +269,7 @@ final class AuroraStarfieldView: ScreenSaverView {
                     stars[index] = star
                 }
                 resetReducedMotion()
-                constellations = transition.constellations
+                skyFeatures = transition.skyFeatures
                 nextFieldTime = transition.start + .random(in: 25...45)
             }
             needsDisplay = true
@@ -303,7 +319,7 @@ final class AuroraStarfieldView: ScreenSaverView {
                 let star = stars[index]
                 let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
                 let haloMargin = 8 / focalLength
-                if self.constellations.contains(where: { $0.members.contains(index) ||
+                if self.skyFeatures.contains(where: { $0.members.contains(index) ||
                     $0.clearing.insetBy(dx: -haloMargin, dy: -haloMargin).contains(position) }) { return nil }
                 let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
                 return interior.contains(point) ? (index, point) : nil
@@ -358,22 +374,22 @@ final class AuroraStarfieldView: ScreenSaverView {
         let visible = bounds.insetBy(dx: -8, dy: -8)
 
         if !showTrails {
-            for figure in constellations {
-                let stays = transition?.constellations.contains { $0.id == figure.id } ?? true
-                drawConstellation(figure, center: center, focalLength: focalLength, opacity: stays ? 1 : 1 - progress)
+            for figure in skyFeatures {
+                let stays = transition?.skyFeatures.contains { $0.id == figure.id } ?? true
+                drawSkyFeature(figure, center: center, focalLength: focalLength, opacity: stays ? 1 : 1 - progress)
             }
-            for figure in transition?.constellations ?? [] where !constellations.contains(where: { $0.id == figure.id }) {
-                drawConstellation(figure, center: center, focalLength: focalLength, opacity: progress)
+            for figure in transition?.skyFeatures ?? [] where !skyFeatures.contains(where: { $0.id == figure.id }) {
+                drawSkyFeature(figure, center: center, focalLength: focalLength, opacity: progress)
             }
         }
 
         for (index, star) in stars.enumerated() {
-            let oldOpacity: CGFloat = !showTrails && constellations.contains {
+            let oldOpacity: CGFloat = !showTrails && skyFeatures.contains {
                 $0.backgroundOpacity(for: star, at: index) == 0
             } ? 0 : 1
             if let transition {
                 let incoming = transition.replacements[index] ?? star
-                let newOpacity: CGFloat = transition.constellations.contains {
+                let newOpacity: CGFloat = transition.skyFeatures.contains {
                     $0.backgroundOpacity(for: incoming, at: index) == 0
                 } ? 0 : 1
                 if transition.replacements[index] != nil {
@@ -394,7 +410,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
     }
 
-    private func drawConstellation(_ figure: Constellation, center: NSPoint,
+    private func drawSkyFeature(_ figure: SkyFeature, center: NSPoint,
                                    focalLength: CGFloat, opacity: CGFloat) {
         guard opacity > 0 else { return }
         let path = NSBezierPath()
@@ -414,6 +430,12 @@ final class AuroraStarfieldView: ScreenSaverView {
         path.lineWidth = 1.2
         ink.withAlphaComponent(0.58 * opacity).setStroke()
         path.stroke()
+
+        if let object = figure.object {
+            object.body.draw(center: NSPoint(x: center.x + object.center.x * focalLength,
+                                             y: center.y + object.center.y * focalLength),
+                             radius: object.radius * focalLength, opacity: opacity)
+        }
 
         let label = figure.name as NSString
         let attributes: [NSAttributedString.Key: Any] = [

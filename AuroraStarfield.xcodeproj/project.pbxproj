@@ -8,11 +8,11 @@
         A00000000000000000000002 = {isa = PBXGroup; children = (A00000000000000000000005, A00000000000000000000003); sourceTree = "<group>"; };
         A00000000000000000000003 = {isa = PBXGroup; name = Products; children = (A00000000000000000000006); sourceTree = "<group>"; };
         A00000000000000000000004 = {isa = PBXNativeTarget; name = AuroraStarfield; productName = AuroraStarfield; productReference = A00000000000000000000006; productType = "com.apple.product-type.bundle"; buildConfigurationList = A00000000000000000000011; buildPhases = (A00000000000000000000009, A0000000000000000000000B); buildRules = (); dependencies = (); };
-        A00000000000000000000005 = {isa = PBXGroup; path = Sources; children = (A00000000000000000000007, A00000000000000000000008, A0000000000000000000000C, A0000000000000000000000D); sourceTree = "<group>"; };
+        A00000000000000000000005 = {isa = PBXGroup; path = Sources; children = (A00000000000000000000007, A00000000000000000000008, A0000000000000000000000C, A0000000000000000000000D, A00000000000000000000016); sourceTree = "<group>"; };
         A00000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = AuroraStarfield.saver; sourceTree = BUILT_PRODUCTS_DIR; };
         A00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuroraStarfieldView.swift; sourceTree = "<group>"; };
         A00000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-        A00000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000000A); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000000A, A00000000000000000000017); runOnlyForDeploymentPostprocessing = 0; };
         A0000000000000000000000A = {isa = PBXBuildFile; fileRef = A00000000000000000000007; };
         A0000000000000000000000B = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000000E, A0000000000000000000000F); runOnlyForDeploymentPostprocessing = 0; };
         A0000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = text.json; path = Constellations.json; sourceTree = "<group>"; };
@@ -25,6 +25,8 @@
         A00000000000000000000013 = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; }; };
         A00000000000000000000014 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {CODE_SIGN_IDENTITY = "-"; INFOPLIST_FILE = Sources/Info.plist; OTHER_LDFLAGS = ("-framework", ScreenSaver); PRODUCT_BUNDLE_IDENTIFIER = com.hydek12.AuroraStarfield; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; WRAPPER_EXTENSION = saver; }; };
         A00000000000000000000015 = {isa = XCBuildConfiguration; name = Release; buildSettings = {CODE_SIGN_IDENTITY = "-"; INFOPLIST_FILE = Sources/Info.plist; OTHER_LDFLAGS = ("-framework", ScreenSaver); PRODUCT_BUNDLE_IDENTIFIER = com.hydek12.AuroraStarfield; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 5.0; WRAPPER_EXTENSION = saver; }; };
+        A00000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AstronomicalObject.swift; sourceTree = "<group>"; };
+        A00000000000000000000017 = {isa = PBXBuildFile; fileRef = A00000000000000000000016; };
     };
     rootObject = A00000000000000000000001;
 }
