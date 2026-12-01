@@ -197,7 +197,10 @@ final class AuroraStarfieldView: ScreenSaverView {
             return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
         }
         guard !visible.isEmpty else { return nil }
-        let lingering = skyFeatures.filter { $0.object == nil && Int.random(in: 0..<100) < 5 }
+        let lingering = skyFeatures.filter { feature in
+            let lingerChance = feature.object == nil ? 5 : 25
+            return Int.random(in: 0..<100) < lingerChance
+        }
         let retainedMembers = Set(lingering.flatMap { $0.members })
         let outgoingMembers = Set(skyFeatures.flatMap { $0.members }).subtracting(retainedMembers)
         let additional = visible.filter { !outgoingMembers.contains($0) && !retainedMembers.contains($0) }.shuffled()
