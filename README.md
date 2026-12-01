@@ -2,15 +2,43 @@
 
 A native macOS screen saver inspired by the radial motion of early starfield screen savers. An original procedural field uses a deep navy background, pale blue stars, amber accents, and depth-dependent trails. All graphics are drawn at runtime.
 
-## Build and install
+## Build from source
 
-Open `AuroraStarfield.xcodeproj` in Xcode and build the AuroraStarfield target. Or run:
+Use a Mac with Xcode and its macOS SDK installed. The saver targets macOS 14 or later. It uses AppKit and ScreenSaver and has no third-party dependencies.
+
+- **Xcode** — Open `AuroraStarfield.xcodeproj`, select the **AuroraStarfield** scheme, and choose **Product → Build**. Reveal the `.saver` bundle under **Products** in Finder.
+- **Terminal** — From the repository root, run:
+
+  ```sh
+  xcodebuild -project AuroraStarfield.xcodeproj \
+    -scheme AuroraStarfield -configuration Release \
+    -derivedDataPath .build build
+  ```
+
+The Terminal build writes `.build/Build/Products/Release/AuroraStarfield.saver`. Check the local ad hoc signature before installing:
 
 ```sh
-xcodebuild -project AuroraStarfield.xcodeproj -scheme AuroraStarfield -configuration Release -derivedDataPath .build build
+codesign --verify --strict .build/Build/Products/Release/AuroraStarfield.saver
 ```
 
-Open `.build/Build/Products/Release/AuroraStarfield.saver` in Finder and choose installation for the current user. Select **Aurora Starfield** in System Settings under Screen Saver. To uninstall, remove the bundle from `~/Library/Screen Savers` after selecting another saver.
+If signature verification reports Finder metadata, rebuild in a local folder outside iCloud Drive. The repository contains the source and build instructions. Build output stays local.
+
+## Install, preview, and remove
+
+1. Double-click `AuroraStarfield.saver` in Finder and choose installation for the current user.
+2. Open System Settings and search for **Screen Saver**. Select **Aurora Starfield** and start a preview.
+3. Move the pointer or press a key to exit the preview. macOS controls when the saver starts automatically and whether a password is required afterward.
+
+To replace an earlier build, select another screen saver, then open the new bundle in Finder. To uninstall, select another saver and move `AuroraStarfield.saver` from `~/Library/Screen Savers` to the Trash.
+
+## How it works
+
+- **Perspective** — Each star has a position and depth. As its depth decreases, its projected point moves outward from the center, grows, and brightens. Stars respawn at the far plane after passing the near plane.
+- **Trails and color** — AppKit draws each star and a short line toward its deeper projected position. A weighted palette gives most stars cool tones with occasional amber accents.
+- **Animation** — The view requests a 60 Hz update interval and advances by elapsed time. It caps the elapsed step to limit jumps after a stall and uses fewer stars in the preview.
+- **Reduce Motion** — When enabled in macOS Accessibility settings, the saver holds a static starfield and omits trails.
+
+`Sources/AuroraStarfieldView.swift` contains the renderer and animation lifecycle. `Sources/Info.plist` identifies the principal class that macOS loads from the bundle.
 
 ## First milestone
 
