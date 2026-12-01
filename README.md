@@ -42,6 +42,9 @@ Turn on **System Settings → Accessibility → Display → Reduce motion** to u
 
 - **Single-star twinkles.** Up to a quarter of the visible stars are selected, with at least 24 points between them and more space on larger displays. One star at a time brightens, gains a soft halo, and settles back to its usual brightness. A random pause of 50 ms to 3 seconds separates turns, and the order is reshuffled after each round.
 - **Field crossfades.** Every 25 to 45 seconds, about 10% of the visible stars are replaced. The outgoing stars fade out over four seconds while the same number of new stars fade in at the same rate. The other stars keep their positions and brightness. Twinkling pauses during the transition and resumes with a spaced subset of the updated field.
+- **Rare constellation reveals.** A 1% chance per crossfade brings in one of the 88 IAU constellations, chosen uniformly. Its stars appear together without connecting lines. A large figure can take more than the usual 10% of visible stars so its full shape fits.
+
+Constellation figures use projected star positions from the BSD-licensed d3-celestial line data. The IAU defines the constellation regions, while the illustrated figures follow the source catalog. Both parts of Serpens are included as one constellation. [IAU constellation list](https://www.iau.org/IAU/Astronomy-FAQs/Constellations.aspx) · [Pinned source data](https://github.com/ofrohn/d3-celestial/blob/7e720a3de062059d4c5400a379146a601d9010e0/data/constellations.lines.json) · [License](Sources/ConstellationDataLicense.txt)
 
 `Sources/AuroraStarfieldView.swift` contains the renderer and animation lifecycle. `Sources/Info.plist` identifies the principal class that macOS loads from the bundle.
 

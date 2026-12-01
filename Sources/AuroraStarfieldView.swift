@@ -9,11 +9,12 @@ final class AuroraStarfieldView: ScreenSaverView {
         var depth: CGFloat
         let color: Int
 
-        init(depth: CGFloat, x: CGFloat = .random(in: -1...1), y: CGFloat = .random(in: -1...1)) {
+        init(depth: CGFloat, x: CGFloat = .random(in: -1...1), y: CGFloat = .random(in: -1...1),
+             color: Int = .random(in: 0..<12)) {
             self.x = x
             self.y = y
             self.depth = depth
-            color = Int.random(in: 0..<12)
+            self.color = color
         }
     }
 
@@ -30,6 +31,14 @@ final class AuroraStarfieldView: ScreenSaverView {
             return phase * phase * (3 - 2 * phase)
         }
     }
+
+    private static let constellations: [[[CGFloat]]] = {
+        let bundle = Bundle(for: AuroraStarfieldView.self)
+        guard let url = bundle.url(forResource: "Constellations", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let catalog = try? JSONDecoder().decode([String: [[CGFloat]]].self, from: data) else { return [] }
+        return Array(catalog.values)
+    }()
 
     private struct FieldTransition {
         static let duration: TimeInterval = 4
@@ -119,8 +128,15 @@ final class AuroraStarfieldView: ScreenSaverView {
             return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
         }
         guard !visible.isEmpty else { return [:] }
-        let count = max(1, Int((Double(visible.count) * 0.1).rounded()))
-        return Dictionary(uniqueKeysWithValues: visible.shuffled().prefix(count).map { index in
+        let figure = Int.random(in: 0..<100) == 0 ? Self.constellations.randomElement() ?? [] : []
+        let pattern = figure.count <= visible.count ? figure : []
+        let count = max(pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
+        let scale = min(interior.width, interior.height) * 0.7 * 0.25 / focalLength
+        return Dictionary(uniqueKeysWithValues: visible.shuffled().prefix(count).enumerated().map { offset, index in
+            if offset < pattern.count {
+                let point = pattern[offset]
+                return (index, Star(depth: 0.25, x: point[0] * scale, y: point[1] * scale, color: 0))
+            }
             let depth = CGFloat.random(in: 0.15...1)
             let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
             let vertical = min(1, interior.height * 0.5 * depth / focalLength)
