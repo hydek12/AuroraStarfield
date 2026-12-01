@@ -40,8 +40,8 @@ To replace an earlier build, select another screen saver, then open the new bund
 
 Turn on **System Settings → Accessibility → Display → Reduce motion** to use a still starfield with no trails. With Reduce Motion off, Aurora Starfield keeps its original outward flight and trails.
 
-- **Single-star fades.** Each still field picks about 25% of its visible stars. They take turns in shuffled order. One star fades out completely, stays dark for 250 ms, then fades back to its original brightness at the same rate. Once it has fully recovered, the next star waits a random 50 ms to 3 seconds before starting. The order is reshuffled after the subset has had a turn.
-- **Field crossfades.** Each replacement is scheduled after a randomly selected interval of 90 to 210 seconds. Over four seconds, the old field fades out at the same rate the new field fades in. Individual star fades pause during the transition and resume with the new field's own subset.
+- **Single-star twinkles.** Up to a quarter of the visible stars are selected, with at least 24 points between them and more space on larger displays. One star at a time brightens, gains a soft halo, and settles back to its usual brightness. A random pause of 50 ms to 3 seconds separates turns, and the order is reshuffled after each round.
+- **Field crossfades.** Each replacement is scheduled after a randomly selected interval of 90 to 210 seconds. Over four seconds, the old field fades out at the same rate the new field fades in. Twinkling pauses during the transition, and the new field selects its own spaced subset.
 
 `Sources/AuroraStarfieldView.swift` contains the renderer and animation lifecycle. `Sources/Info.plist` identifies the principal class that macOS loads from the bundle.
 

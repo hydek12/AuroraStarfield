@@ -17,19 +17,17 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
     }
 
-    private struct StarFade {
-        static let darkHold: TimeInterval = 0.25
+    private struct StarTwinkle {
         let index: Int
         let start: TimeInterval
-        let fadeDuration: TimeInterval
+        let duration: TimeInterval
 
-        var end: TimeInterval { start + 2 * fadeDuration + Self.darkHold }
+        var end: TimeInterval { start + duration }
 
-        func brightness(at now: TimeInterval) -> CGFloat {
-            let elapsed = now - start
-            let darkness = min(elapsed, end - now) / fadeDuration
-            let t = CGFloat(max(0, min(1, darkness)))
-            return 1 - t * t * (3 - 2 * t)
+        func intensity(at now: TimeInterval) -> CGFloat {
+            let progress = CGFloat(max(0, min(1, (now - start) / duration)))
+            let phase = progress < 0.3 ? progress / 0.3 : (1 - progress) / 0.7
+            return phase * phase * (3 - 2 * phase)
         }
     }
 
@@ -51,11 +49,12 @@ final class AuroraStarfieldView: ScreenSaverView {
         NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1)
     ]
     private var stars: [Star] = []
-    private var fadeCandidates: [Int] = []
-    private var remainingFadeTurns: [Int] = []
-    private var fade: StarFade?
-    private var previousFadeIndex: Int?
-    private var nextFadeTime: TimeInterval?
+    private var twinkleBounds: NSRect?
+    private var twinkleCandidates: [Int] = []
+    private var remainingTwinkleTurns: [Int] = []
+    private var twinkle: StarTwinkle?
+    private var previousTwinkleIndex: Int?
+    private var nextTwinkleTime: TimeInterval?
     private var nextFieldTime: TimeInterval?
     private var fieldTransition: FieldTransition?
     private var lastFrame: TimeInterval?
@@ -111,12 +110,13 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     private func resetReducedMotion() {
-        if fade != nil || fieldTransition != nil { needsDisplay = true }
-        fade = nil
-        nextFadeTime = nil
-        fadeCandidates.removeAll()
-        remainingFadeTurns.removeAll()
-        previousFadeIndex = nil
+        if twinkle != nil || fieldTransition != nil { needsDisplay = true }
+        twinkle = nil
+        nextTwinkleTime = nil
+        twinkleBounds = nil
+        twinkleCandidates.removeAll()
+        remainingTwinkleTurns.removeAll()
+        previousTwinkleIndex = nil
         nextFieldTime = nil
         fieldTransition = nil
     }
@@ -136,67 +136,76 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         guard let nextFieldTime else { return }
         if now >= nextFieldTime {
-            fade = nil
+            twinkle = nil
             fieldTransition = FieldTransition(incomingStars: makeField(count: stars.count), start: now)
             needsDisplay = true
             return
         }
-        advanceFade(at: now, before: nextFieldTime)
+        advanceTwinkle(at: now, before: nextFieldTime)
     }
 
-    private func advanceFade(at now: TimeInterval, before deadline: TimeInterval) {
-        if let fade {
-            if now >= fade.end {
-                self.fade = nil
-                nextFadeTime = now + .random(in: 0.05...3.0)
+    private func advanceTwinkle(at now: TimeInterval, before deadline: TimeInterval) {
+        if let twinkle {
+            if now >= twinkle.end {
+                self.twinkle = nil
+                nextTwinkleTime = now + .random(in: 0.05...3.0)
             }
             needsDisplay = true
             return
         }
-        guard let nextFadeTime else {
-            self.nextFadeTime = now + .random(in: 0.7...1.6)
+        guard let nextTwinkleTime else {
+            self.nextTwinkleTime = now + .random(in: 0.7...1.6)
             needsDisplay = true
             return
         }
-        guard now >= nextFadeTime else { return }
-        let fadeDuration = TimeInterval.random(in: 0.75...1.25)
-        guard now + 2 * fadeDuration + StarFade.darkHold <= deadline else {
-            self.nextFadeTime = deadline
+        guard now >= nextTwinkleTime else { return }
+        let duration = TimeInterval.random(in: 0.9...1.35)
+        guard now + duration <= deadline else {
+            self.nextTwinkleTime = deadline
             return
         }
 
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let focalLength = min(bounds.width, bounds.height) * 0.47
-        let interior = bounds.insetBy(dx: 5, dy: 5)
+        let interior = bounds.insetBy(dx: 7, dy: 7)
         guard interior.width > 0, interior.height > 0 else { return }
-        let isVisible: (Int) -> Bool = { index in
-            let star = self.stars[index]
-            return interior.contains(self.project(star, depth: star.depth, center: center, focalLength: focalLength))
-        }
-        if fadeCandidates.isEmpty {
-            let visibleStars = stars.indices.filter(isVisible)
-            guard !visibleStars.isEmpty else {
-                self.nextFadeTime = now + 1
-                return
+        if twinkleBounds != bounds {
+            let visible = stars.indices.compactMap { index -> (Int, NSPoint)? in
+                let star = stars[index]
+                let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
+                return interior.contains(point) ? (index, point) : nil
             }
-            fadeCandidates = Array(visibleStars.shuffled().prefix(max(1, visibleStars.count / 4)))
+            let minimumSpacing = max(24, min(bounds.width, bounds.height) * 0.04)
+            let minimumDistanceSquared = minimumSpacing * minimumSpacing
+            let limit = max(1, visible.count / 4)
+            var selected: [(Int, NSPoint)] = []
+            for candidate in visible.shuffled() {
+                let hasNeighbor = selected.contains { _, point in
+                    let dx = candidate.1.x - point.x
+                    let dy = candidate.1.y - point.y
+                    return dx * dx + dy * dy < minimumDistanceSquared
+                }
+                if !hasNeighbor { selected.append(candidate) }
+                if selected.count == limit { break }
+            }
+            twinkleCandidates = selected.map { $0.0 }
+            remainingTwinkleTurns.removeAll()
+            twinkleBounds = bounds
         }
 
-        var nextTurn = remainingFadeTurns.firstIndex(where: isVisible)
-        if nextTurn == nil {
-            remainingFadeTurns = fadeCandidates.filter(isVisible).shuffled()
-            if remainingFadeTurns.count > 1, remainingFadeTurns.first == previousFadeIndex {
-                remainingFadeTurns.swapAt(0, 1)
+        if remainingTwinkleTurns.isEmpty {
+            remainingTwinkleTurns = twinkleCandidates.shuffled()
+            if remainingTwinkleTurns.count > 1, remainingTwinkleTurns.first == previousTwinkleIndex {
+                remainingTwinkleTurns.swapAt(0, 1)
             }
-            nextTurn = remainingFadeTurns.indices.first
         }
-        guard let nextTurn else {
-            self.nextFadeTime = now + 1
+        guard let nextTurn = remainingTwinkleTurns.indices.first else {
+            self.nextTwinkleTime = now + 1
             return
         }
-        let index = remainingFadeTurns.remove(at: nextTurn)
-        previousFadeIndex = index
-        fade = StarFade(index: index, start: now, fadeDuration: fadeDuration)
+        let index = remainingTwinkleTurns.remove(at: nextTurn)
+        previousTwinkleIndex = index
+        twinkle = StarTwinkle(index: index, start: now, duration: duration)
         needsDisplay = true
     }
 
@@ -209,20 +218,20 @@ final class AuroraStarfieldView: ScreenSaverView {
         let now = lastFrame ?? 0
         if !showTrails, let transition = fieldTransition {
             let progress = transition.progress(at: now)
-            drawField(stars, opacity: 1 - progress, showTrails: false, activeFade: nil, now: now)
-            drawField(transition.incomingStars, opacity: progress, showTrails: false, activeFade: nil, now: now)
+            drawField(stars, opacity: 1 - progress, showTrails: false, activeTwinkle: nil, now: now)
+            drawField(transition.incomingStars, opacity: progress, showTrails: false, activeTwinkle: nil, now: now)
         } else {
-            drawField(stars, opacity: 1, showTrails: showTrails, activeFade: showTrails ? nil : fade, now: now)
+            drawField(stars, opacity: 1, showTrails: showTrails, activeTwinkle: showTrails ? nil : twinkle, now: now)
         }
     }
 
     private func drawField(_ field: [Star], opacity: CGFloat, showTrails: Bool,
-                           activeFade: StarFade?, now: TimeInterval) {
+                           activeTwinkle: StarTwinkle?, now: TimeInterval) {
         guard opacity > 0 else { return }
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let focalLength = min(bounds.width, bounds.height) * 0.47
         let visible = bounds.insetBy(dx: -8, dy: -8)
-        let brightness = activeFade?.brightness(at: now) ?? 1
+        let intensity = activeTwinkle?.intensity(at: now) ?? 0
 
         for (index, star) in field.enumerated() {
             let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
@@ -240,10 +249,20 @@ final class AuroraStarfieldView: ScreenSaverView {
                 color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
                 trail.stroke()
             }
-            let alpha = (0.25 + proximity * 0.75) * opacity
-            color.withAlphaComponent(index == activeFade?.index ? alpha * brightness : alpha).setFill()
-            NSBezierPath(ovalIn: NSRect(x: point.x - radius, y: point.y - radius,
-                                       width: radius * 2, height: radius * 2)).fill()
+            let pulse = index == activeTwinkle?.index ? intensity : 0
+            if pulse > 0 {
+                for ring in [1.0, 0.7, 0.45] {
+                    let glowRadius = radius + 5 * ring * pulse
+                    color.withAlphaComponent(0.23 * pulse).setFill()
+                    NSBezierPath(ovalIn: NSRect(x: point.x - glowRadius, y: point.y - glowRadius,
+                                               width: 2 * glowRadius, height: 2 * glowRadius)).fill()
+                }
+            }
+            let alpha = 0.25 + proximity * 0.75
+            let coreRadius = radius + 1.15 * pulse
+            color.withAlphaComponent((alpha + (1 - alpha) * pulse) * opacity).setFill()
+            NSBezierPath(ovalIn: NSRect(x: point.x - coreRadius, y: point.y - coreRadius,
+                                       width: coreRadius * 2, height: coreRadius * 2)).fill()
         }
     }
 
