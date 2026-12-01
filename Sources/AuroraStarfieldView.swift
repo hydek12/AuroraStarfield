@@ -9,9 +9,9 @@ final class AuroraStarfieldView: ScreenSaverView {
         var depth: CGFloat
         let color: Int
 
-        init(depth: CGFloat) {
-            x = .random(in: -1...1)
-            y = .random(in: -1...1)
+        init(depth: CGFloat, x: CGFloat = .random(in: -1...1), y: CGFloat = .random(in: -1...1)) {
+            self.x = x
+            self.y = y
             self.depth = depth
             color = Int.random(in: 0..<12)
         }
@@ -33,7 +33,7 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     private struct FieldTransition {
         static let duration: TimeInterval = 4
-        let incomingStars: [Star]
+        let replacements: [Int: Star]
         let start: TimeInterval
 
         func progress(at now: TimeInterval) -> CGFloat {
@@ -109,6 +109,27 @@ final class AuroraStarfieldView: ScreenSaverView {
         (0..<count).map { _ in Star(depth: .random(in: 0.15...1)) }
     }
 
+    private func makeReplacements() -> [Int: Star] {
+        let interior = bounds.insetBy(dx: 7, dy: 7)
+        guard interior.width > 0, interior.height > 0 else { return [:] }
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let focalLength = min(bounds.width, bounds.height) * 0.47
+        let visible = stars.indices.filter { index in
+            let star = stars[index]
+            return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
+        }
+        guard !visible.isEmpty else { return [:] }
+        let count = max(1, Int((Double(visible.count) * 0.1).rounded()))
+        return Dictionary(uniqueKeysWithValues: visible.shuffled().prefix(count).map { index in
+            let depth = CGFloat.random(in: 0.15...1)
+            let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
+            let vertical = min(1, interior.height * 0.5 * depth / focalLength)
+            let replacement = Star(depth: depth, x: .random(in: -horizontal...horizontal),
+                                   y: .random(in: -vertical...vertical))
+            return (index, replacement)
+        })
+    }
+
     private func resetReducedMotion() {
         if twinkle != nil || fieldTransition != nil { needsDisplay = true }
         twinkle = nil
@@ -123,21 +144,28 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     private func advanceReducedMotion(at now: TimeInterval) {
         if nextFieldTime == nil {
-            nextFieldTime = now + .random(in: 90...210)
+            nextFieldTime = now + .random(in: 25...45)
         }
         if let transition = fieldTransition {
             if now >= transition.start + FieldTransition.duration {
-                stars = transition.incomingStars
+                for (index, star) in transition.replacements {
+                    stars[index] = star
+                }
                 resetReducedMotion()
-                nextFieldTime = transition.start + .random(in: 90...210)
+                nextFieldTime = transition.start + .random(in: 25...45)
             }
             needsDisplay = true
             return
         }
         guard let nextFieldTime else { return }
         if now >= nextFieldTime {
+            let replacements = makeReplacements()
+            guard !replacements.isEmpty else {
+                self.nextFieldTime = now + .random(in: 25...45)
+                return
+            }
             twinkle = nil
-            fieldTransition = FieldTransition(incomingStars: makeField(count: stars.count), start: now)
+            fieldTransition = FieldTransition(replacements: replacements, start: now)
             needsDisplay = true
             return
         }
@@ -216,54 +244,58 @@ final class AuroraStarfieldView: ScreenSaverView {
 
         let showTrails = !reduceMotion
         let now = lastFrame ?? 0
-        if !showTrails, let transition = fieldTransition {
-            let progress = transition.progress(at: now)
-            drawField(stars, opacity: 1 - progress, showTrails: false, activeTwinkle: nil, now: now)
-            drawField(transition.incomingStars, opacity: progress, showTrails: false, activeTwinkle: nil, now: now)
-        } else {
-            drawField(stars, opacity: 1, showTrails: showTrails, activeTwinkle: showTrails ? nil : twinkle, now: now)
-        }
-    }
-
-    private func drawField(_ field: [Star], opacity: CGFloat, showTrails: Bool,
-                           activeTwinkle: StarTwinkle?, now: TimeInterval) {
-        guard opacity > 0 else { return }
+        let transition = showTrails ? nil : fieldTransition
+        let progress = transition?.progress(at: now) ?? 0
+        let activeTwinkle = showTrails || transition != nil ? nil : twinkle
+        let intensity = activeTwinkle?.intensity(at: now) ?? 0
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let focalLength = min(bounds.width, bounds.height) * 0.47
         let visible = bounds.insetBy(dx: -8, dy: -8)
-        let intensity = activeTwinkle?.intensity(at: now) ?? 0
 
-        for (index, star) in field.enumerated() {
-            let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
-            guard visible.contains(point) else { continue }
-            let proximity = 1 - star.depth
-            let radius = 0.4 + proximity * 1.65
-            let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
-            if showTrails {
-                let tail = project(star, depth: star.depth + 0.035, center: center, focalLength: focalLength)
-                let trail = NSBezierPath()
-                trail.move(to: tail)
-                trail.line(to: point)
-                trail.lineWidth = radius
-                trail.lineCapStyle = .round
-                color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
-                trail.stroke()
+        for (index, star) in stars.enumerated() {
+            if let replacement = transition?.replacements[index] {
+                drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                         opacity: 1 - progress, showTrails: false, pulse: 0)
+                drawStar(replacement, center: center, focalLength: focalLength, visible: visible,
+                         opacity: progress, showTrails: false, pulse: 0)
+            } else {
+                drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                         opacity: 1, showTrails: showTrails, pulse: index == activeTwinkle?.index ? intensity : 0)
             }
-            let pulse = index == activeTwinkle?.index ? intensity : 0
-            if pulse > 0 {
-                for ring in [1.0, 0.7, 0.45] {
-                    let glowRadius = radius + 5 * ring * pulse
-                    color.withAlphaComponent(0.23 * pulse).setFill()
-                    NSBezierPath(ovalIn: NSRect(x: point.x - glowRadius, y: point.y - glowRadius,
-                                               width: 2 * glowRadius, height: 2 * glowRadius)).fill()
-                }
-            }
-            let alpha = 0.25 + proximity * 0.75
-            let coreRadius = radius + 1.15 * pulse
-            color.withAlphaComponent((alpha + (1 - alpha) * pulse) * opacity).setFill()
-            NSBezierPath(ovalIn: NSRect(x: point.x - coreRadius, y: point.y - coreRadius,
-                                       width: coreRadius * 2, height: coreRadius * 2)).fill()
         }
+    }
+
+    private func drawStar(_ star: Star, center: NSPoint, focalLength: CGFloat, visible: NSRect,
+                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat) {
+        guard opacity > 0 else { return }
+        let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
+        guard visible.contains(point) else { return }
+        let proximity = 1 - star.depth
+        let radius = 0.4 + proximity * 1.65
+        let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
+        if showTrails {
+            let tail = project(star, depth: star.depth + 0.035, center: center, focalLength: focalLength)
+            let trail = NSBezierPath()
+            trail.move(to: tail)
+            trail.line(to: point)
+            trail.lineWidth = radius
+            trail.lineCapStyle = .round
+            color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
+            trail.stroke()
+        }
+        if pulse > 0 {
+            for ring in [1.0, 0.7, 0.45] {
+                let glowRadius = radius + 5 * ring * pulse
+                color.withAlphaComponent(0.23 * pulse).setFill()
+                NSBezierPath(ovalIn: NSRect(x: point.x - glowRadius, y: point.y - glowRadius,
+                                           width: 2 * glowRadius, height: 2 * glowRadius)).fill()
+            }
+        }
+        let alpha = 0.25 + proximity * 0.75
+        let coreRadius = radius + 1.15 * pulse
+        color.withAlphaComponent((alpha + (1 - alpha) * pulse) * opacity).setFill()
+        NSBezierPath(ovalIn: NSRect(x: point.x - coreRadius, y: point.y - coreRadius,
+                                   width: coreRadius * 2, height: coreRadius * 2)).fill()
     }
 
     private func project(_ star: Star, depth: CGFloat, center: NSPoint, focalLength: CGFloat) -> NSPoint {
