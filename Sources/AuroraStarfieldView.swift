@@ -150,7 +150,8 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     private func placeFigure(_ figure: ConstellationFigure, in interior: NSRect,
-                                    focalLength: CGFloat, sizeFraction: CGFloat, avoiding: [SkyFeature])
+                                    focalLength: CGFloat, sizeFraction: CGFloat, avoiding: [SkyFeature],
+                                    includesLabel: Bool = true)
         -> (points: [NSPoint], clearing: NSRect, core: NSRect, label: NSPoint)? {
         let scale = min(interior.width, interior.height) * sizeFraction / focalLength
         let points = figure.points.map { NSPoint(x: $0[0] * scale, y: $0[1] * scale) }
@@ -158,13 +159,18 @@ final class AuroraStarfieldView: ScreenSaverView {
         let x = points.map(\.x)
         let y = points.map(\.y)
         let footprint = NSRect(x: x.min()!, y: y.min()!, width: x.max()! - x.min()!, height: y.max()! - y.min()!)
-        let labelSize = (figure.name as NSString).size(withAttributes: [.font: constellationLabelFont(focalLength: focalLength)])
         let label = NSPoint(x: footprint.midX, y: footprint.minY)
-        let labelFrame = NSRect(x: label.x - labelSize.width / (2 * focalLength),
-                                y: label.y - (labelSize.height + 9) / focalLength,
-                                width: labelSize.width / focalLength, height: labelSize.height / focalLength)
-        let core = footprint.union(labelFrame).insetBy(dx: -7 / focalLength, dy: -7 / focalLength)
-        let margin = max(18 / focalLength, 0.07)
+        var occupied = footprint
+        if includesLabel {
+            let labelSize = (figure.name as NSString).size(withAttributes: [.font: constellationLabelFont(focalLength: focalLength)])
+            let labelFrame = NSRect(x: label.x - labelSize.width / (2 * focalLength),
+                                    y: label.y - (labelSize.height + 9) / focalLength,
+                                    width: labelSize.width / focalLength, height: labelSize.height / focalLength)
+            occupied = occupied.union(labelFrame)
+        }
+        let padding: CGFloat = (includesLabel ? 7 : 4) / focalLength
+        let core = occupied.insetBy(dx: -padding, dy: -padding)
+        let margin = includesLabel ? max(18 / focalLength, 0.07) : 5 / focalLength
         let clearing = core.insetBy(dx: -margin, dy: -margin)
         let halfWidth = interior.width / (2 * focalLength)
         let halfHeight = interior.height / (2 * focalLength)
@@ -201,7 +207,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let placement = figure.flatMap {
             $0.points.count <= outgoingMembers.count + additional.count
                 ? placeFigure($0, in: interior, focalLength: focalLength,
-                              sizeFraction: .random(in: 0.306...0.378), avoiding: skyFeatures) : nil
+                              sizeFraction: .random(in: 0.1683...0.2079), avoiding: skyFeatures) : nil
         }
         let pattern = placement?.points ?? []
         let count = max(outgoingMembers.count, pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
@@ -235,7 +241,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         if let object {
             let footprint = ConstellationFigure(name: object.name, points: [[-0.5, -0.5], [0.5, 0.5]], paths: [])
             if let position = placeFigure(footprint, in: interior, focalLength: focalLength,
-                                          sizeFraction: 0.23, avoiding: skyFeatures) {
+                                          sizeFraction: 0.0575, avoiding: skyFeatures, includesLabel: false) {
                 let low = position.points[0], high = position.points[1]
                 let center = NSPoint(x: (low.x + high.x) / 2, y: (low.y + high.y) / 2)
                 nextFeatures.append(SkyFeature(members: [], neighbors: [], core: position.core,
@@ -413,6 +419,13 @@ final class AuroraStarfieldView: ScreenSaverView {
     private func drawSkyFeature(_ figure: SkyFeature, center: NSPoint,
                                    focalLength: CGFloat, opacity: CGFloat) {
         guard opacity > 0 else { return }
+        if let object = figure.object {
+            object.body.draw(center: NSPoint(x: center.x + object.center.x * focalLength,
+                                             y: center.y + object.center.y * focalLength),
+                             radius: object.radius * focalLength, opacity: opacity)
+            return
+        }
+
         let path = NSBezierPath()
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
@@ -430,12 +443,6 @@ final class AuroraStarfieldView: ScreenSaverView {
         path.lineWidth = 1.2
         ink.withAlphaComponent(0.58 * opacity).setStroke()
         path.stroke()
-
-        if let object = figure.object {
-            object.body.draw(center: NSPoint(x: center.x + object.center.x * focalLength,
-                                             y: center.y + object.center.y * focalLength),
-                             radius: object.radius * focalLength, opacity: opacity)
-        }
 
         let label = figure.name as NSString
         let attributes: [NSAttributedString.Key: Any] = [
