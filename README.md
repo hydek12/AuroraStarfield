@@ -38,7 +38,7 @@ To replace an earlier build, select another screen saver, then open the new bund
 - **Animation** — The view requests a 60 Hz update interval and advances by elapsed time. It caps the elapsed step to limit jumps after a stall and uses fewer stars in the preview.
 ## Reduce Motion
 
-Turn on **System Settings → Accessibility → Display → Reduce motion** to use a still starfield with no trails. With Reduce Motion off, Aurora Starfield keeps its original outward flight and trails.
+Turn on **System Settings → Accessibility → Display → Reduce motion** to use a still starfield with no trails. To use the still field independently of macOS, open **Screen Saver Options** for Aurora Starfield, check **Always use Reduce Motion in Aurora Starfield**, and click **Done**. With the checkbox off, Aurora Starfield follows the macOS setting. When Reduce Motion is on in macOS, the checkbox is disabled and the still field is always used.
 
 - **Single-star twinkles.** Up to a quarter of the visible stars are selected, with at least 24 points between them and more space on larger displays. One star at a time brightens, gains a soft halo, and settles back to its usual brightness. A random pause of 50 ms to 3 seconds separates turns, and the order is reshuffled after each round.
 - **Field crossfades.** Every 25 to 45 seconds, about 10% of the visible stars are replaced. The outgoing stars fade out over four seconds while the same number of new stars fade in at the same rate. The other stars keep their positions and brightness. Twinkling pauses during the transition and resumes with a spaced subset of the updated field.

@@ -93,7 +93,17 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var fieldTransition: FieldTransition?
     private var skyFeatures: [SkyFeature] = []
     private var lastFrame: TimeInterval?
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private static let reduceMotionOverrideKey = "AlwaysUseReducedMotion"
+    private let preferences = Bundle(for: AuroraStarfieldView.self).bundleIdentifier
+        .flatMap { ScreenSaverDefaults(forModuleWithName: $0) }
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
+            preferences?.bool(forKey: Self.reduceMotionOverrideKey) == true
+    }
+
+    private lazy var reduceMotionCheckbox = NSButton(
+        checkboxWithTitle: "Always use Reduce Motion in Aurora Starfield", target: nil, action: nil)
+    private lazy var optionsWindow = makeOptionsWindow()
 
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
@@ -108,6 +118,70 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     override var isOpaque: Bool { true }
+
+    override var hasConfigureSheet: Bool { true }
+
+    override var configureSheet: NSWindow? {
+        if !optionsWindow.isVisible {
+            reduceMotionCheckbox.isEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            reduceMotionCheckbox.state = preferences?.bool(forKey: Self.reduceMotionOverrideKey) == true ? .on : .off
+        }
+        return optionsWindow
+    }
+
+    private func makeOptionsWindow() -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 150),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "Aurora Starfield Options"
+        window.isReleasedWhenClosed = false
+
+        let description = NSTextField(wrappingLabelWithString:
+            "Use the still starfield even when Reduce Motion is off in System Settings. When macOS Reduce Motion is on, Aurora Starfield always follows it.")
+        description.textColor = .secondaryLabelColor
+        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelOptions(_:)))
+        cancel.keyEquivalent = "\u{1b}"
+        let done = NSButton(title: "Done", target: self, action: #selector(saveOptions(_:)))
+        done.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [cancel, done])
+        buttons.spacing = 8
+
+        guard let content = window.contentView else { return window }
+        for control in [reduceMotionCheckbox, description, buttons] as [NSView] {
+            control.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(control)
+        }
+        NSLayoutConstraint.activate([
+            reduceMotionCheckbox.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
+            reduceMotionCheckbox.topAnchor.constraint(equalTo: content.topAnchor, constant: 22),
+            description.leadingAnchor.constraint(equalTo: reduceMotionCheckbox.leadingAnchor),
+            description.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
+            description.topAnchor.constraint(equalTo: reduceMotionCheckbox.bottomAnchor, constant: 9),
+            buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
+            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -17)
+        ])
+        return window
+    }
+
+    @objc private func cancelOptions(_ sender: NSButton) {
+        closeOptions()
+    }
+
+    @objc private func saveOptions(_ sender: NSButton) {
+        if reduceMotionCheckbox.isEnabled {
+            preferences?.set(reduceMotionCheckbox.state == .on, forKey: Self.reduceMotionOverrideKey)
+            _ = preferences?.synchronize()
+        }
+        needsDisplay = true
+        closeOptions()
+    }
+
+    private func closeOptions() {
+        if let parent = optionsWindow.sheetParent {
+            parent.endSheet(optionsWindow)
+        } else {
+            optionsWindow.orderOut(nil)
+        }
+    }
 
     override func startAnimation() {
         lastFrame = nil
