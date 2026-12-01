@@ -36,7 +36,7 @@ To replace an earlier build, select another screen saver, then open the new bund
 - **Perspective** — Each star has a position and depth. As its depth decreases, its projected point moves outward from the center, grows, and brightens. Stars respawn at the far plane after passing the near plane.
 - **Trails and color** — AppKit draws each star and a short line toward its deeper projected position. A weighted palette gives most stars cool tones with occasional amber accents.
 - **Animation** — The view requests a 60 Hz update interval and advances by elapsed time. It caps the elapsed step to limit jumps after a stall and uses fewer stars in the preview.
-- **Reduce Motion** — When enabled in macOS Accessibility settings, the stars stay in place and trails are hidden. One visible star from a randomly chosen subset dims gently, then returns more slowly to its usual brightness. The next star waits until the recovery is complete, with a varied pause between fades.
+- **Reduce Motion** — When enabled in macOS Accessibility settings, the stars stay in place and trails are hidden. About a quarter of the visible stars are picked when the still field first appears. They take turns in a shuffled order. Each star dims gently, returns more slowly to its original brightness, and is followed by a short, varying pause. After all visible members of the subset have had a turn, the order is shuffled again.
 
 `Sources/AuroraStarfieldView.swift` contains the renderer and animation lifecycle. `Sources/Info.plist` identifies the principal class that macOS loads from the bundle.
 

@@ -41,7 +41,8 @@ final class AuroraStarfieldView: ScreenSaverView {
         NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1)
     ]
     private var stars: [Star] = []
-    private lazy var fadeCandidates = Array(stars.indices.shuffled().prefix(stars.count / 4))
+    private var fadeCandidates: [Int] = []
+    private var remainingFadeTurns: [Int] = []
     private var fade: StarFade?
     private var previousFadeIndex: Int?
     private var nextFadeTime: TimeInterval?
@@ -82,6 +83,10 @@ final class AuroraStarfieldView: ScreenSaverView {
             advanceFade(at: now)
             return
         }
+        if !fadeCandidates.isEmpty {
+            fadeCandidates.removeAll()
+            remainingFadeTurns.removeAll()
+        }
         if nextFadeTime != nil { resetFade() }
         let distance = CGFloat(delta) * 0.29
         for index in stars.indices {
@@ -96,7 +101,6 @@ final class AuroraStarfieldView: ScreenSaverView {
     private func resetFade() {
         if fade != nil { needsDisplay = true }
         fade = nil
-        previousFadeIndex = nil
         nextFadeTime = nil
     }
 
@@ -119,15 +123,33 @@ final class AuroraStarfieldView: ScreenSaverView {
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let focalLength = min(bounds.width, bounds.height) * 0.47
         let interior = bounds.insetBy(dx: 5, dy: 5)
-        let visibleCandidates = fadeCandidates.filter { index in
-            let star = stars[index]
-            return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
+        guard interior.width > 0, interior.height > 0 else { return }
+        let isVisible: (Int) -> Bool = { index in
+            let star = self.stars[index]
+            return interior.contains(self.project(star, depth: star.depth, center: center, focalLength: focalLength))
         }
-        let alternatives = visibleCandidates.filter { $0 != previousFadeIndex }
-        guard let index = (alternatives.isEmpty ? visibleCandidates : alternatives).randomElement() else {
+        if fadeCandidates.isEmpty {
+            let visibleStars = stars.indices.filter(isVisible)
+            guard !visibleStars.isEmpty else {
+                self.nextFadeTime = now + 1
+                return
+            }
+            fadeCandidates = Array(visibleStars.shuffled().prefix(max(1, visibleStars.count / 4)))
+        }
+
+        var nextTurn = remainingFadeTurns.firstIndex(where: isVisible)
+        if nextTurn == nil {
+            remainingFadeTurns = fadeCandidates.filter(isVisible).shuffled()
+            if remainingFadeTurns.count > 1, remainingFadeTurns.first == previousFadeIndex {
+                remainingFadeTurns.swapAt(0, 1)
+            }
+            nextTurn = remainingFadeTurns.indices.first
+        }
+        guard let nextTurn else {
             self.nextFadeTime = now + 1
             return
         }
+        let index = remainingFadeTurns.remove(at: nextTurn)
         previousFadeIndex = index
         fade = StarFade(index: index, start: now, dimDuration: .random(in: 0.75...1.25),
                         recoveryDuration: .random(in: 2.2...3.6), depth: .random(in: 0.42...0.65))
