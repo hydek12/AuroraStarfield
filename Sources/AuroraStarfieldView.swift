@@ -40,9 +40,20 @@ final class AuroraStarfieldView: ScreenSaverView {
         return Array(catalog.values)
     }()
 
+    private struct Constellation {
+        let members: Set<Int>
+        let clearing: NSRect
+
+        func backgroundOpacity(for star: Star, at index: Int) -> CGFloat {
+            let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
+            return !members.contains(index) && clearing.contains(position) ? 0 : 1
+        }
+    }
+
     private struct FieldTransition {
         static let duration: TimeInterval = 4
         let replacements: [Int: Star]
+        let constellation: Constellation?
         let start: TimeInterval
 
         func progress(at now: TimeInterval) -> CGFloat {
@@ -66,6 +77,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var nextTwinkleTime: TimeInterval?
     private var nextFieldTime: TimeInterval?
     private var fieldTransition: FieldTransition?
+    private var constellation: Constellation?
     private var lastFrame: TimeInterval?
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -104,6 +116,7 @@ final class AuroraStarfieldView: ScreenSaverView {
             return
         }
         if nextFieldTime != nil { resetReducedMotion() }
+        constellation = nil
         let distance = CGFloat(delta) * 0.29
         for index in stars.indices {
             stars[index].depth -= distance
@@ -118,32 +131,46 @@ final class AuroraStarfieldView: ScreenSaverView {
         (0..<count).map { _ in Star(depth: .random(in: 0.15...1)) }
     }
 
-    private func makeReplacements() -> [Int: Star] {
+    private func makeTransition(at now: TimeInterval) -> FieldTransition? {
         let interior = bounds.insetBy(dx: 7, dy: 7)
-        guard interior.width > 0, interior.height > 0 else { return [:] }
+        guard interior.width > 0, interior.height > 0 else { return nil }
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let focalLength = min(bounds.width, bounds.height) * 0.47
         let visible = stars.indices.filter { index in
             let star = stars[index]
             return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
         }
-        guard !visible.isEmpty else { return [:] }
+        guard !visible.isEmpty else { return nil }
         let figure = Int.random(in: 0..<100) == 0 ? Self.constellations.randomElement() ?? [] : []
         let pattern = figure.count <= visible.count ? figure : []
-        let count = max(pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
-        let scale = min(interior.width, interior.height) * 0.7 * 0.25 / focalLength
-        return Dictionary(uniqueKeysWithValues: visible.shuffled().prefix(count).enumerated().map { offset, index in
+        let outgoingMembers = constellation?.members ?? []
+        let count = max(outgoingMembers.count, pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
+        let additional = visible.filter { !outgoingMembers.contains($0) }.shuffled()
+        let selected = Array(outgoingMembers.shuffled() + additional.prefix(count - outgoingMembers.count))
+        let scale = min(interior.width, interior.height) * 0.7 / focalLength
+        let replacements = Dictionary(uniqueKeysWithValues: selected.enumerated().map { offset, index in
             if offset < pattern.count {
                 let point = pattern[offset]
-                return (index, Star(depth: 0.25, x: point[0] * scale, y: point[1] * scale, color: 0))
+                return (index, Star(depth: 0.25, x: point[0] * scale * 0.25, y: point[1] * scale * 0.25, color: 0))
             }
             let depth = CGFloat.random(in: 0.15...1)
             let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
             let vertical = min(1, interior.height * 0.5 * depth / focalLength)
-            let replacement = Star(depth: depth, x: .random(in: -horizontal...horizontal),
-                                   y: .random(in: -vertical...vertical))
-            return (index, replacement)
+            return (index, Star(depth: depth, x: .random(in: -horizontal...horizontal),
+                                y: .random(in: -vertical...vertical)))
         })
+
+        var incoming: Constellation?
+        if !pattern.isEmpty {
+            let x = pattern.map { $0[0] * scale }
+            let y = pattern.map { $0[1] * scale }
+            let left = x.min()!, bottom = y.min()!
+            let footprint = NSRect(x: left, y: bottom, width: x.max()! - left, height: y.max()! - bottom)
+            let margin = max(22 / focalLength, 0.12)
+            incoming = Constellation(members: Set(selected.prefix(pattern.count)),
+                                     clearing: footprint.insetBy(dx: -margin, dy: -margin))
+        }
+        return FieldTransition(replacements: replacements, constellation: incoming, start: now)
     }
 
     private func resetReducedMotion() {
@@ -168,6 +195,7 @@ final class AuroraStarfieldView: ScreenSaverView {
                     stars[index] = star
                 }
                 resetReducedMotion()
+                constellation = transition.constellation
                 nextFieldTime = transition.start + .random(in: 25...45)
             }
             needsDisplay = true
@@ -175,13 +203,12 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         guard let nextFieldTime else { return }
         if now >= nextFieldTime {
-            let replacements = makeReplacements()
-            guard !replacements.isEmpty else {
+            guard let transition = makeTransition(at: now) else {
                 self.nextFieldTime = now + .random(in: 25...45)
                 return
             }
             twinkle = nil
-            fieldTransition = FieldTransition(replacements: replacements, start: now)
+            fieldTransition = transition
             needsDisplay = true
             return
         }
@@ -216,6 +243,14 @@ final class AuroraStarfieldView: ScreenSaverView {
         if twinkleBounds != bounds {
             let visible = stars.indices.compactMap { index -> (Int, NSPoint)? in
                 let star = stars[index]
+                if let constellation {
+                    let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
+                    let haloMargin = 8 / focalLength
+                    if constellation.members.contains(index) ||
+                        constellation.clearing.insetBy(dx: -haloMargin, dy: -haloMargin).contains(position) {
+                        return nil
+                    }
+                }
                 let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
                 return interior.contains(point) ? (index, point) : nil
             }
@@ -269,14 +304,24 @@ final class AuroraStarfieldView: ScreenSaverView {
         let visible = bounds.insetBy(dx: -8, dy: -8)
 
         for (index, star) in stars.enumerated() {
-            if let replacement = transition?.replacements[index] {
-                drawStar(star, center: center, focalLength: focalLength, visible: visible,
-                         opacity: 1 - progress, showTrails: false, pulse: 0)
-                drawStar(replacement, center: center, focalLength: focalLength, visible: visible,
-                         opacity: progress, showTrails: false, pulse: 0)
+            let oldOpacity = showTrails ? 1 : constellation?.backgroundOpacity(for: star, at: index) ?? 1
+            if let transition {
+                let incoming = transition.replacements[index] ?? star
+                let newOpacity = transition.constellation?.backgroundOpacity(for: incoming, at: index) ?? 1
+                if transition.replacements[index] != nil {
+                    drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                             opacity: oldOpacity * (1 - progress), showTrails: false, pulse: 0)
+                    drawStar(incoming, center: center, focalLength: focalLength, visible: visible,
+                             opacity: newOpacity * progress, showTrails: false, pulse: 0)
+                } else {
+                    drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                             opacity: oldOpacity * (1 - progress) + newOpacity * progress,
+                             showTrails: false, pulse: 0)
+                }
             } else {
                 drawStar(star, center: center, focalLength: focalLength, visible: visible,
-                         opacity: 1, showTrails: showTrails, pulse: index == activeTwinkle?.index ? intensity : 0)
+                         opacity: oldOpacity, showTrails: showTrails,
+                         pulse: index == activeTwinkle?.index ? intensity : 0)
             }
         }
     }
