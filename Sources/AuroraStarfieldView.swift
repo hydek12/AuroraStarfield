@@ -32,17 +32,26 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
     }
 
-    private static let constellations: [[[CGFloat]]] = {
+    private struct ConstellationFigure: Decodable {
+        let name: String
+        let points: [[CGFloat]]
+        let paths: [[Int]]
+    }
+
+    private static let constellations: [ConstellationFigure] = {
         let bundle = Bundle(for: AuroraStarfieldView.self)
         guard let url = bundle.url(forResource: "Constellations", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let catalog = try? JSONDecoder().decode([String: [[CGFloat]]].self, from: data) else { return [] }
+              let catalog = try? JSONDecoder().decode([String: ConstellationFigure].self, from: data) else { return [] }
         return Array(catalog.values)
     }()
 
     private struct Constellation {
         let members: Set<Int>
         let clearing: NSRect
+        let name: String
+        let paths: [[NSPoint]]
+        let labelPosition: NSPoint
 
         func backgroundOpacity(for star: Star, at index: Int) -> CGFloat {
             let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
@@ -141,8 +150,8 @@ final class AuroraStarfieldView: ScreenSaverView {
             return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
         }
         guard !visible.isEmpty else { return nil }
-        let figure = Int.random(in: 0..<100) == 0 ? Self.constellations.randomElement() ?? [] : []
-        let pattern = figure.count <= visible.count ? figure : []
+        let figure = Int.random(in: 0..<100) == 0 ? Self.constellations.randomElement() : nil
+        let pattern = figure.map { $0.points.count <= visible.count ? $0.points : [] } ?? []
         let outgoingMembers = constellation?.members ?? []
         let count = max(outgoingMembers.count, pattern.count, 1, Int((Double(visible.count) * 0.1).rounded()))
         let additional = visible.filter { !outgoingMembers.contains($0) }.shuffled()
@@ -161,14 +170,19 @@ final class AuroraStarfieldView: ScreenSaverView {
         })
 
         var incoming: Constellation?
-        if !pattern.isEmpty {
+        if let figure, !pattern.isEmpty {
             let x = pattern.map { $0[0] * scale }
             let y = pattern.map { $0[1] * scale }
             let left = x.min()!, bottom = y.min()!
             let footprint = NSRect(x: left, y: bottom, width: x.max()! - left, height: y.max()! - bottom)
-            let margin = max(22 / focalLength, 0.12)
+            let margin = max(32 / focalLength, 0.12)
             incoming = Constellation(members: Set(selected.prefix(pattern.count)),
-                                     clearing: footprint.insetBy(dx: -margin, dy: -margin))
+                                     clearing: footprint.insetBy(dx: -margin, dy: -margin),
+                                     name: figure.name,
+                                     paths: figure.paths.map { path in
+                                         path.map { NSPoint(x: x[$0], y: y[$0]) }
+                                     },
+                                     labelPosition: NSPoint(x: footprint.midX, y: footprint.minY))
         }
         return FieldTransition(replacements: replacements, constellation: incoming, start: now)
     }
@@ -303,6 +317,15 @@ final class AuroraStarfieldView: ScreenSaverView {
         let focalLength = min(bounds.width, bounds.height) * 0.47
         let visible = bounds.insetBy(dx: -8, dy: -8)
 
+        if !showTrails {
+            if let constellation {
+                drawConstellation(constellation, center: center, focalLength: focalLength, opacity: 1 - progress)
+            }
+            if let incoming = transition?.constellation {
+                drawConstellation(incoming, center: center, focalLength: focalLength, opacity: progress)
+            }
+        }
+
         for (index, star) in stars.enumerated() {
             let oldOpacity = showTrails ? 1 : constellation?.backgroundOpacity(for: star, at: index) ?? 1
             if let transition {
@@ -324,6 +347,38 @@ final class AuroraStarfieldView: ScreenSaverView {
                          pulse: index == activeTwinkle?.index ? intensity : 0)
             }
         }
+    }
+
+    private func drawConstellation(_ figure: Constellation, center: NSPoint,
+                                   focalLength: CGFloat, opacity: CGFloat) {
+        guard opacity > 0 else { return }
+        let path = NSBezierPath()
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        for trace in figure.paths {
+            guard let first = trace.first else { continue }
+            path.move(to: NSPoint(x: center.x + first.x * focalLength, y: center.y + first.y * focalLength))
+            for point in trace.dropFirst() {
+                path.line(to: NSPoint(x: center.x + point.x * focalLength, y: center.y + point.y * focalLength))
+            }
+        }
+        let ink = NSColor(srgbRed: 0.52, green: 0.73, blue: 1, alpha: 1)
+        path.lineWidth = 4
+        ink.withAlphaComponent(0.10 * opacity).setStroke()
+        path.stroke()
+        path.lineWidth = 1.2
+        ink.withAlphaComponent(0.58 * opacity).setStroke()
+        path.stroke()
+
+        let label = figure.name as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: max(12, min(22, focalLength * 0.047)), weight: .medium),
+            .foregroundColor: ink.withAlphaComponent(0.8 * opacity)
+        ]
+        let size = label.size(withAttributes: attributes)
+        let x = center.x + figure.labelPosition.x * focalLength - size.width / 2
+        let y = center.y + figure.labelPosition.y * focalLength - size.height - 9
+        label.draw(at: NSPoint(x: x, y: y), withAttributes: attributes)
     }
 
     private func drawStar(_ star: Star, center: NSPoint, focalLength: CGFloat, visible: NSRect,
