@@ -17,6 +17,23 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
     }
 
+    private struct StarFade {
+        let index: Int
+        let start: TimeInterval
+        let dimDuration: TimeInterval
+        let recoveryDuration: TimeInterval
+        let depth: CGFloat
+
+        func brightness(at now: TimeInterval) -> CGFloat {
+            let elapsed = now - start
+            let progress = elapsed < dimDuration
+                ? elapsed / dimDuration
+                : 1 - (elapsed - dimDuration) / recoveryDuration
+            let t = CGFloat(max(0, min(1, progress)))
+            return 1 - depth * t * t * (3 - 2 * t)
+        }
+    }
+
     private let background = NSColor(srgbRed: 0.014, green: 0.022, blue: 0.054, alpha: 1)
     private let palette = [
         NSColor(srgbRed: 0.73, green: 0.84, blue: 1, alpha: 1),
@@ -24,6 +41,10 @@ final class AuroraStarfieldView: ScreenSaverView {
         NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1)
     ]
     private var stars: [Star] = []
+    private lazy var fadeCandidates = Array(stars.indices.shuffled().prefix(stars.count / 4))
+    private var fade: StarFade?
+    private var previousFadeIndex: Int?
+    private var nextFadeTime: TimeInterval?
     private var lastFrame: TimeInterval?
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -43,19 +64,25 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     override func startAnimation() {
         lastFrame = nil
+        resetFade()
         super.startAnimation()
     }
 
     override func stopAnimation() {
         super.stopAnimation()
         lastFrame = nil
+        resetFade()
     }
 
     override func animateOneFrame() {
         let now = ProcessInfo.processInfo.systemUptime
         let delta = min(now - (lastFrame ?? now), 0.05)
         lastFrame = now
-        guard !reduceMotion else { return }
+        if reduceMotion {
+            advanceFade(at: now)
+            return
+        }
+        if nextFadeTime != nil { resetFade() }
         let distance = CGFloat(delta) * 0.29
         for index in stars.indices {
             stars[index].depth -= distance
@@ -63,6 +90,47 @@ final class AuroraStarfieldView: ScreenSaverView {
                 stars[index] = Star(depth: 1)
             }
         }
+        needsDisplay = true
+    }
+
+    private func resetFade() {
+        if fade != nil { needsDisplay = true }
+        fade = nil
+        previousFadeIndex = nil
+        nextFadeTime = nil
+    }
+
+    private func advanceFade(at now: TimeInterval) {
+        if let fade {
+            if now >= fade.start + fade.dimDuration + fade.recoveryDuration {
+                self.fade = nil
+                nextFadeTime = now + .random(in: 1.0...3.2)
+            }
+            needsDisplay = true
+            return
+        }
+        guard let nextFadeTime else {
+            self.nextFadeTime = now + .random(in: 0.7...1.6)
+            needsDisplay = true
+            return
+        }
+        guard now >= nextFadeTime else { return }
+
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let focalLength = min(bounds.width, bounds.height) * 0.47
+        let interior = bounds.insetBy(dx: 5, dy: 5)
+        let visibleCandidates = fadeCandidates.filter { index in
+            let star = stars[index]
+            return interior.contains(project(star, depth: star.depth, center: center, focalLength: focalLength))
+        }
+        let alternatives = visibleCandidates.filter { $0 != previousFadeIndex }
+        guard let index = (alternatives.isEmpty ? visibleCandidates : alternatives).randomElement() else {
+            self.nextFadeTime = now + 1
+            return
+        }
+        previousFadeIndex = index
+        fade = StarFade(index: index, start: now, dimDuration: .random(in: 0.75...1.25),
+                        recoveryDuration: .random(in: 2.2...3.6), depth: .random(in: 0.42...0.65))
         needsDisplay = true
     }
 
@@ -76,7 +144,10 @@ final class AuroraStarfieldView: ScreenSaverView {
         let visible = bounds.insetBy(dx: -8, dy: -8)
         let showTrails = !reduceMotion
 
-        for star in stars {
+        let activeFade = showTrails ? nil : fade
+        let brightness = activeFade?.brightness(at: lastFrame ?? 0) ?? 1
+
+        for (index, star) in stars.enumerated() {
             let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
             guard visible.contains(point) else { continue }
             let proximity = 1 - star.depth
@@ -92,7 +163,8 @@ final class AuroraStarfieldView: ScreenSaverView {
                 color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
                 trail.stroke()
             }
-            color.withAlphaComponent(0.25 + proximity * 0.75).setFill()
+            let alpha = 0.25 + proximity * 0.75
+            color.withAlphaComponent(index == activeFade?.index ? alpha * brightness : alpha).setFill()
             NSBezierPath(ovalIn: NSRect(x: point.x - radius, y: point.y - radius,
                                        width: radius * 2, height: radius * 2)).fill()
         }
