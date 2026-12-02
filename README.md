@@ -43,6 +43,8 @@ Aurora Starfield uses the still starfield when **System Settings → Accessibili
 
 **Options…** stays available in Screen Saver settings whether the checkbox is on or off. When macOS Reduce Motion is on, the checkbox is disabled and the still field is always used. When macOS Reduce Motion, the override, and the tour are all off, the saver uses the outward-moving starfield and trails.
 
+About 0.5% of ordinary stars appear soft red in the still field. Red stars never twinkle.
+
 ### Still Field Tour
 
 In **Options…**, check **Run Still Field Tour** and click **Done**. The active saver uses the still field regardless of the macOS Reduce Motion setting. The tour starts shortly after the saver opens and crossfades to a new exhibit about every eight seconds, cycling through the constellations and astronomical objects. Turn the tour off to return to the usual motion setting and, in the still field, the ordinary rare reveal odds.
