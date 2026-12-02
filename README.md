@@ -61,7 +61,7 @@ Standard still-field reveal odds are tracked independently. A new reveal resets 
 
 ### Twinkle timing in both still modes
 
-- Up to a quarter of eligible visible stars take turns, spaced at least 24 points apart with more space on larger displays. Red stars never twinkle.
+- Up to a quarter of eligible visible stars take turns, spaced at least 24 points apart with more space on larger displays. Red stars pulse independently in both still modes. Each keeps its own round, X, or + halo and has its own timing. Red stars stay out of the regular twinkle rotation.
 - Each pulse lasts 0.9–1.35 seconds. A random pause of 50 ms to 3 seconds follows before another star can start. Twinkles pause during crossfades and stay outside the cleared patches around figures.
 - The combined chance of X- or +-shaped rays starts at 2%, rises by one percentage point after each halo-only twinkle, and caps at 8%. A shaped twinkle resets the chance to 2%. X and + are equally likely unless the last two shaped twinkles matched. The next shaped twinkle then uses the opposite shape. All rays match the star’s color.
 

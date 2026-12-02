@@ -69,6 +69,27 @@ struct ShapedTwinkleOdds {
     }
 }
 
+struct RedStarPulse {
+    let shape: TwinkleShape
+    let period: TimeInterval
+    let phase: Double
+    let strength: CGFloat
+
+    static func rare() -> Self? {
+        guard Int.random(in: 0..<200) == 0 else { return nil }
+        let roll = Int.random(in: 0..<4)
+        let shape: TwinkleShape = roll < 2 ? .halo : (roll == 2 ? .diagonal : .cross)
+        return Self(shape: shape, period: .random(in: 2.8...6.5),
+                    phase: .random(in: 0..<1), strength: .random(in: 0.55...0.8))
+    }
+
+    func intensity(at now: TimeInterval) -> CGFloat {
+        let cycle = (now / period + phase).truncatingRemainder(dividingBy: 1)
+        let wave = (1 - cos(2 * .pi * cycle)) / 2
+        return 0.16 + (strength - 0.16) * CGFloat(wave)
+    }
+}
+
 @objc(AuroraStarfieldView)
 final class AuroraStarfieldView: ScreenSaverView {
     private struct Star {
@@ -76,16 +97,16 @@ final class AuroraStarfieldView: ScreenSaverView {
         let y: CGFloat
         var depth: CGFloat
         let color: StarColor
-        let redInStillField: Bool
+        let redPulse: RedStarPulse?
 
         init(depth: CGFloat, x: CGFloat = .random(in: -1...1), y: CGFloat = .random(in: -1...1),
              color: StarColor = StarColor(roll: Int.random(in: 0..<120)),
-             redInStillField: Bool = Int.random(in: 0..<200) == 0) {
+             redPulse: RedStarPulse? = RedStarPulse.rare()) {
             self.x = x
             self.y = y
             self.depth = depth
             self.color = color
-            self.redInStillField = redInStillField
+            self.redPulse = redPulse
         }
     }
 
@@ -132,7 +153,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         func backgroundOpacity(for star: Star, at index: Int) -> CGFloat {
             let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
             if members.contains(index) || !clearing.contains(position) { return 1 }
-            return neighbors.contains(index) && !core.contains(position) ? 1 : 0
+            return star.redPulse == nil && neighbors.contains(index) && !core.contains(position) ? 1 : 0
         }
     }
 
@@ -315,6 +336,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         if reduceMotion {
             advanceReducedMotion(at: now)
+            if stars.contains(where: { $0.redPulse != nil }) { needsDisplay = true }
             return
         }
         if nextFieldTime != nil { resetReducedMotion() }
@@ -431,7 +453,7 @@ final class AuroraStarfieldView: ScreenSaverView {
             if offset < pattern.count {
                 let point = pattern[offset]
                 return (index, Star(depth: 0.25, x: point.x * 0.25, y: point.y * 0.25,
-                                    color: .paleBlue, redInStillField: false))
+                                    color: .paleBlue, redPulse: nil))
             }
             let depth = CGFloat.random(in: 0.15...1)
             let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
@@ -549,7 +571,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         if twinkleBounds != bounds {
             let visible = stars.indices.compactMap { index -> (Int, NSPoint)? in
                 let star = stars[index]
-                guard !star.redInStillField else { return nil }
+                guard star.redPulse == nil else { return nil }
                 let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
                 let haloMargin = 8 / focalLength
                 if self.skyFeatures.contains(where: { $0.members.contains(index) ||
@@ -633,19 +655,20 @@ final class AuroraStarfieldView: ScreenSaverView {
                 } ? 0 : 1
                 if transition.replacements[index] != nil {
                     drawStar(star, center: center, focalLength: focalLength, visible: visible,
-                             opacity: oldOpacity * (1 - progress), showTrails: false, pulse: 0)
+                             opacity: oldOpacity * (1 - progress), showTrails: false, pulse: 0, redPulseTime: now)
                     drawStar(incoming, center: center, focalLength: focalLength, visible: visible,
-                             opacity: newOpacity * progress, showTrails: false, pulse: 0)
+                             opacity: newOpacity * progress, showTrails: false, pulse: 0, redPulseTime: now)
                 } else {
                     drawStar(star, center: center, focalLength: focalLength, visible: visible,
                              opacity: oldOpacity * (1 - progress) + newOpacity * progress,
-                             showTrails: false, pulse: 0)
+                             showTrails: false, pulse: 0, redPulseTime: now)
                 }
             } else {
                 drawStar(star, center: center, focalLength: focalLength, visible: visible,
                          opacity: oldOpacity, showTrails: showTrails,
                          pulse: index == activeTwinkle?.index ? intensity : 0,
-                         shape: index == activeTwinkle?.index ? activeTwinkle?.shape ?? .halo : .halo)
+                         shape: index == activeTwinkle?.index ? activeTwinkle?.shape ?? .halo : .halo,
+                         redPulseTime: showTrails ? nil : now)
             }
         }
     }
@@ -732,13 +755,16 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     private func drawStar(_ star: Star, center: NSPoint, focalLength: CGFloat, visible: NSRect,
                           opacity: CGFloat, showTrails: Bool, pulse: CGFloat,
-                          shape: TwinkleShape = .halo, trailDepth: CGFloat = 0.035) {
+                          shape: TwinkleShape = .halo, trailDepth: CGFloat = 0.035, redPulseTime: TimeInterval? = nil) {
         guard opacity > 0 else { return }
         let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
         guard visible.contains(point) else { return }
         let proximity = 1 - star.depth
         let radius = (0.4 + proximity * 1.65) * (isPreview ? 1.45 : 1)
-        let color = !showTrails && star.redInStillField ? stillRed : palette[star.color.rawValue]
+        let redPulse = showTrails ? nil : star.redPulse
+        let color = redPulse != nil ? stillRed : palette[star.color.rawValue]
+        let pulse = redPulseTime.flatMap { redPulse?.intensity(at: $0) } ?? pulse
+        let shape = redPulse?.shape ?? shape
         if showTrails {
             let tail = project(star, depth: star.depth + trailDepth, center: center, focalLength: focalLength)
             let trail = NSBezierPath()
@@ -753,7 +779,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         if pulse > 0 {
             for ring in [1.0, 0.7, 0.45] {
                 let glowRadius = radius + 5 * ring * pulse
-                color.withAlphaComponent(0.23 * pulse).setFill()
+                color.withAlphaComponent(0.23 * pulse * opacity).setFill()
                 NSBezierPath(ovalIn: NSRect(x: point.x - glowRadius, y: point.y - glowRadius,
                                            width: 2 * glowRadius, height: 2 * glowRadius)).fill()
             }
@@ -769,10 +795,10 @@ final class AuroraStarfieldView: ScreenSaverView {
             }
             rays.lineCapStyle = .round
             rays.lineWidth = 2
-            color.withAlphaComponent(0.28 * pulse).setStroke()
+            color.withAlphaComponent(0.28 * pulse * opacity).setStroke()
             rays.stroke()
             rays.lineWidth = 0.8
-            color.withAlphaComponent(0.82 * pulse).setStroke()
+            color.withAlphaComponent(0.82 * pulse * opacity).setStroke()
             rays.stroke()
         }
         let alpha = isPreview ? 0.55 + proximity * 0.45 : 0.25 + proximity * 0.75
