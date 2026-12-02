@@ -36,20 +36,36 @@ enum StarColor: Int {
 enum TwinkleShape {
     case halo, diagonal, cross
 
-    init(roll: Int) {
-        switch roll {
-        case 0..<2: self = .diagonal
-        case 2..<4: self = .cross
-        default: self = .halo
-        }
-    }
-
     var axes: [CGFloat] {
         switch self {
         case .halo: return []
         case .diagonal: return [.pi / 4, 3 * .pi / 4]
         case .cross: return [0, .pi / 2]
         }
+    }
+}
+
+struct ShapedTwinkleOdds {
+    private(set) var chance = 2
+    private var previousShape: TwinkleShape?
+    private var repeatCount = 0
+
+    mutating func next(roll: Int, preferCross: Bool) -> TwinkleShape {
+        guard roll < chance else {
+            chance = min(chance + 1, 8)
+            return .halo
+        }
+
+        chance = 2
+        let shape: TwinkleShape
+        if repeatCount >= 2, let previousShape {
+            shape = previousShape == .cross ? .diagonal : .cross
+        } else {
+            shape = preferCross ? .cross : .diagonal
+        }
+        repeatCount = previousShape == shape ? repeatCount + 1 : 1
+        previousShape = shape
+        return shape
     }
 }
 
@@ -155,6 +171,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var lastFrame: TimeInterval?
     private static let tourKey = "RunStillFieldTour"
     private var revealOdds = StillFieldRevealOdds()
+    private var shapedTwinkleOdds = ShapedTwinkleOdds()
     private var tourActive = false
     private var tourTurn = 0
     private var tourConstellationIndex = 0
@@ -267,6 +284,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     override func startAnimation() {
         lastFrame = nil
         revealOdds = StillFieldRevealOdds()
+        shapedTwinkleOdds = ShapedTwinkleOdds()
         resetReducedMotion()
         tourActive = tourEnabled
         resetTour()
@@ -570,7 +588,8 @@ final class AuroraStarfieldView: ScreenSaverView {
         let index = remainingTwinkleTurns.remove(at: nextTurn)
         previousTwinkleIndex = index
         twinkle = StarTwinkle(index: index, start: now, duration: duration,
-                              shape: TwinkleShape(roll: Int.random(in: 0..<100)))
+                              shape: shapedTwinkleOdds.next(roll: Int.random(in: 0..<100),
+                                                          preferCross: Bool.random()))
         needsDisplay = true
     }
 
