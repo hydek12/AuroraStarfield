@@ -41,7 +41,11 @@ To update Aurora Starfield, select another screen saver, then open the new bundl
 
 Aurora Starfield uses the still starfield when **System Settings → Accessibility → Display → Reduce motion** is enabled. To use the still field with that macOS setting off, select Aurora Starfield in Screen Saver settings, open **Options…**, check **Always use Reduce Motion in Aurora Starfield**, and click **Done**. **Cancel** discards changes.
 
-**Options…** stays available in Screen Saver settings whether the checkbox is on or off. When macOS Reduce Motion is on, the checkbox is disabled and the still field is always used. When both settings are off, the saver uses the outward-moving starfield and trails.
+**Options…** stays available in Screen Saver settings whether the checkbox is on or off. When macOS Reduce Motion is on, the checkbox is disabled and the still field is always used. When macOS Reduce Motion, the override, and the tour are all off, the saver uses the outward-moving starfield and trails.
+
+### Still Field Tour
+
+In **Options…**, check **Run Still Field Tour** and click **Done**. The active saver uses the still field regardless of the macOS Reduce Motion setting. The tour starts shortly after the saver opens and crossfades to a new exhibit about every eight seconds, cycling through the constellations and astronomical objects. Turn the tour off to return to the usual motion setting and, in the still field, the ordinary rare reveal odds.
 
 - **Single-star twinkles.** Up to a quarter of the visible stars are selected, with at least 24 points between them and more space on larger displays. One star at a time brightens, gains a soft halo, and settles back to its usual brightness. A random pause of 50 ms to 3 seconds separates turns, and the order is reshuffled after each round.
 - **Field crossfades.** Every 25 to 45 seconds, about 10% of the visible stars are replaced. The outgoing stars fade out over four seconds while the same number of new stars fade in at the same rate. The other stars keep their positions and brightness. Twinkling pauses during the transition and resumes with a spaced subset of the updated field.

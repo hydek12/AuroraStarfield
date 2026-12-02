@@ -93,16 +93,26 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var fieldTransition: FieldTransition?
     private var skyFeatures: [SkyFeature] = []
     private var lastFrame: TimeInterval?
+    private static let tourKey = "RunStillFieldTour"
+    private var tourActive = false
+    private var tourTurn = 0
+    private var tourConstellationIndex = 0
+    private var tourObjectIndex = 0
+    private lazy var tourConstellations = Self.constellations.shuffled()
+    private lazy var tourObjects = AstronomicalObject.catalog.shuffled()
+    private var tourEnabled: Bool { preferences?.bool(forKey: Self.tourKey) == true }
     private static let reduceMotionOverrideKey = "AlwaysUseReducedMotion"
     private let preferences = Bundle(for: AuroraStarfieldView.self).bundleIdentifier
         .flatMap { ScreenSaverDefaults(forModuleWithName: $0) }
     private var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
+        tourEnabled || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
             preferences?.bool(forKey: Self.reduceMotionOverrideKey) == true
     }
 
     private lazy var reduceMotionCheckbox = NSButton(
         checkboxWithTitle: "Always use Reduce Motion in Aurora Starfield", target: nil, action: nil)
+    private lazy var tourCheckbox = NSButton(
+        checkboxWithTitle: "Run Still Field Tour", target: nil, action: nil)
     private lazy var optionsWindow = makeOptionsWindow()
 
     override init?(frame: NSRect, isPreview: Bool) {
@@ -124,13 +134,14 @@ final class AuroraStarfieldView: ScreenSaverView {
     override var configureSheet: NSWindow? {
         if !optionsWindow.isVisible {
             reduceMotionCheckbox.isEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            tourCheckbox.state = tourEnabled ? .on : .off
             reduceMotionCheckbox.state = preferences?.bool(forKey: Self.reduceMotionOverrideKey) == true ? .on : .off
         }
         return optionsWindow
     }
 
     private func makeOptionsWindow() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 150),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 226),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Aurora Starfield Options"
         window.isReleasedWhenClosed = false
@@ -138,6 +149,9 @@ final class AuroraStarfieldView: ScreenSaverView {
         let description = NSTextField(wrappingLabelWithString:
             "Use the still starfield even when Reduce Motion is off in System Settings. When macOS Reduce Motion is on, Aurora Starfield always follows it.")
         description.textColor = .secondaryLabelColor
+        let tourDescription = NSTextField(wrappingLabelWithString:
+            "Use the still field and show a rotating selection of constellations, planets, and deep-field objects while the saver runs.")
+        tourDescription.textColor = .secondaryLabelColor
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelOptions(_:)))
         cancel.keyEquivalent = "\u{1b}"
         let done = NSButton(title: "Done", target: self, action: #selector(saveOptions(_:)))
@@ -146,7 +160,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         buttons.spacing = 8
 
         guard let content = window.contentView else { return window }
-        for control in [reduceMotionCheckbox, description, buttons] as [NSView] {
+        for control in [reduceMotionCheckbox, description, tourCheckbox, tourDescription, buttons] as [NSView] {
             control.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(control)
         }
@@ -156,6 +170,11 @@ final class AuroraStarfieldView: ScreenSaverView {
             description.leadingAnchor.constraint(equalTo: reduceMotionCheckbox.leadingAnchor),
             description.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
             description.topAnchor.constraint(equalTo: reduceMotionCheckbox.bottomAnchor, constant: 9),
+            tourCheckbox.leadingAnchor.constraint(equalTo: reduceMotionCheckbox.leadingAnchor),
+            tourCheckbox.topAnchor.constraint(equalTo: description.bottomAnchor, constant: 15),
+            tourDescription.leadingAnchor.constraint(equalTo: description.leadingAnchor),
+            tourDescription.trailingAnchor.constraint(equalTo: description.trailingAnchor),
+            tourDescription.topAnchor.constraint(equalTo: tourCheckbox.bottomAnchor, constant: 9),
             buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
             buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -17)
         ])
@@ -169,8 +188,9 @@ final class AuroraStarfieldView: ScreenSaverView {
     @objc private func saveOptions(_ sender: NSButton) {
         if reduceMotionCheckbox.isEnabled {
             preferences?.set(reduceMotionCheckbox.state == .on, forKey: Self.reduceMotionOverrideKey)
-            _ = preferences?.synchronize()
         }
+        preferences?.set(tourCheckbox.state == .on, forKey: Self.tourKey)
+        _ = preferences?.synchronize()
         needsDisplay = true
         closeOptions()
     }
@@ -186,6 +206,8 @@ final class AuroraStarfieldView: ScreenSaverView {
     override func startAnimation() {
         lastFrame = nil
         resetReducedMotion()
+        tourActive = tourEnabled
+        resetTour()
         super.startAnimation()
     }
 
@@ -199,6 +221,11 @@ final class AuroraStarfieldView: ScreenSaverView {
         let now = ProcessInfo.processInfo.systemUptime
         let delta = min(now - (lastFrame ?? now), 0.05)
         lastFrame = now
+        if tourActive != tourEnabled {
+            tourActive = tourEnabled
+            resetTour()
+            resetReducedMotion()
+        }
         if reduceMotion {
             advanceReducedMotion(at: now)
             return
@@ -261,6 +288,14 @@ final class AuroraStarfieldView: ScreenSaverView {
         return nil
     }
 
+    private func resetTour() {
+        tourTurn = 0
+        tourConstellationIndex = 0
+        tourObjectIndex = 0
+        tourConstellations.shuffle()
+        tourObjects.shuffle()
+    }
+
     private func makeTransition(at now: TimeInterval) -> FieldTransition? {
         let interior = bounds.insetBy(dx: 7, dy: 7)
         guard interior.width > 0, interior.height > 0 else { return nil }
@@ -272,15 +307,27 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         guard !visible.isEmpty else { return nil }
         let lingering = skyFeatures.filter { feature in
+            if tourActive { return feature.object != nil && tourTurn % 3 == 2 }
             let lingerChance = feature.object == nil ? 5 : 25
             return Int.random(in: 0..<100) < lingerChance
         }
         let retainedMembers = Set(lingering.flatMap { $0.members })
         let outgoingMembers = Set(skyFeatures.flatMap { $0.members }).subtracting(retainedMembers)
         let additional = visible.filter { !outgoingMembers.contains($0) && !retainedMembers.contains($0) }.shuffled()
-        let reveal = Int.random(in: 0..<200)
-        let figure = skyFeatures.count < 3 && reveal < 2 ? Self.constellations.randomElement() : nil
-        let object = skyFeatures.count < 3 && reveal == 2 ? AstronomicalObject.catalog.randomElement() : nil
+        let reveal = tourActive ? (tourTurn % 3 == 0 && !tourConstellations.isEmpty ? 0 : 2)
+            : Int.random(in: 0..<200)
+        let figure: ConstellationFigure?
+        let object: AstronomicalObject?
+        if skyFeatures.count < 3 && reveal < 2 {
+            figure = tourActive ? tourConstellations[tourConstellationIndex] : Self.constellations.randomElement()
+            object = nil
+        } else if skyFeatures.count < 3 && reveal == 2 {
+            figure = nil
+            object = tourActive ? tourObjects[tourObjectIndex] : AstronomicalObject.catalog.randomElement()
+        } else {
+            figure = nil
+            object = nil
+        }
         let placement = figure.flatMap {
             $0.points.count <= outgoingMembers.count + additional.count
                 ? placeFigure($0, in: interior, focalLength: focalLength,
@@ -327,6 +374,14 @@ final class AuroraStarfieldView: ScreenSaverView {
                                                object: (object, center, (high.x - low.x) * 0.30)))
             }
         }
+        if tourActive, nextFeatures.count > lingering.count {
+            tourTurn += 1
+            if figure != nil {
+                tourConstellationIndex = (tourConstellationIndex + 1) % tourConstellations.count
+            } else {
+                tourObjectIndex = (tourObjectIndex + 1) % tourObjects.count
+            }
+        }
         return FieldTransition(replacements: replacements, skyFeatures: nextFeatures, start: now)
     }
 
@@ -344,7 +399,7 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     private func advanceReducedMotion(at now: TimeInterval) {
         if nextFieldTime == nil {
-            nextFieldTime = now + .random(in: 25...45)
+            nextFieldTime = now + (tourActive ? 1 : .random(in: 25...45))
         }
         if let transition = fieldTransition {
             if now >= transition.start + FieldTransition.duration {
@@ -353,7 +408,7 @@ final class AuroraStarfieldView: ScreenSaverView {
                 }
                 resetReducedMotion()
                 skyFeatures = transition.skyFeatures
-                nextFieldTime = transition.start + .random(in: 25...45)
+                nextFieldTime = transition.start + (tourActive ? 8 : .random(in: 25...45))
             }
             needsDisplay = true
             return
@@ -361,7 +416,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         guard let nextFieldTime else { return }
         if now >= nextFieldTime {
             guard let transition = makeTransition(at: now) else {
-                self.nextFieldTime = now + .random(in: 25...45)
+                self.nextFieldTime = now + (tourActive ? 8 : .random(in: 25...45))
                 return
             }
             twinkle = nil
