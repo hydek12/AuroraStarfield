@@ -20,6 +20,19 @@ struct StillFieldRevealOdds {
     }
 }
 
+enum StarColor: Int {
+    case paleBlue, blue, amber, softGreen
+
+    init(roll: Int) {
+        switch roll {
+        case 0..<74: self = .paleBlue
+        case 74..<102: self = .blue
+        case 102..<112: self = .amber
+        default: self = .softGreen
+        }
+    }
+}
+
 enum TwinkleShape {
     case halo, diagonal, cross
 
@@ -46,10 +59,10 @@ final class AuroraStarfieldView: ScreenSaverView {
         let x: CGFloat
         let y: CGFloat
         var depth: CGFloat
-        let color: Int
+        let color: StarColor
 
         init(depth: CGFloat, x: CGFloat = .random(in: -1...1), y: CGFloat = .random(in: -1...1),
-             color: Int = .random(in: 0..<12)) {
+             color: StarColor = StarColor(roll: Int.random(in: 0..<120))) {
             self.x = x
             self.y = y
             self.depth = depth
@@ -121,7 +134,8 @@ final class AuroraStarfieldView: ScreenSaverView {
     private let palette = [
         NSColor(srgbRed: 0.73, green: 0.84, blue: 1, alpha: 1),
         NSColor(srgbRed: 0.41, green: 0.66, blue: 1, alpha: 1),
-        NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1)
+        NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1),
+        NSColor(srgbRed: 0.56, green: 0.86, blue: 0.68, alpha: 1)
     ]
     private var stars: [Star] = []
     private lazy var previewFlightStars = makeField(count: 200)
@@ -394,7 +408,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let replacements = Dictionary(uniqueKeysWithValues: selected.enumerated().map { offset, index in
             if offset < pattern.count {
                 let point = pattern[offset]
-                return (index, Star(depth: 0.25, x: point.x * 0.25, y: point.y * 0.25, color: 0))
+                return (index, Star(depth: 0.25, x: point.x * 0.25, y: point.y * 0.25, color: .paleBlue))
             }
             let depth = CGFloat.random(in: 0.15...1)
             let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
@@ -699,7 +713,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         guard visible.contains(point) else { return }
         let proximity = 1 - star.depth
         let radius = (0.4 + proximity * 1.65) * (isPreview ? 1.45 : 1)
-        let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
+        let color = palette[star.color.rawValue]
         if showTrails {
             let tail = project(star, depth: star.depth + trailDepth, center: center, focalLength: focalLength)
             let trail = NSBezierPath()

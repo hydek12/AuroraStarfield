@@ -1,6 +1,6 @@
 # Aurora Starfield
 
-A native macOS screen saver inspired by the radial motion of early starfield screen savers. An original procedural field uses a deep navy background, pale blue stars, amber accents, and depth-dependent trails. All graphics are drawn at runtime.
+A native macOS screen saver inspired by the radial motion of early starfield screen savers. An original procedural field uses a deep navy background, pale blue stars, amber and soft green accents, and depth-dependent trails. All graphics are drawn at runtime.
 
 ## Build from source
 
@@ -34,7 +34,7 @@ To update Aurora Starfield, select another screen saver, then open the new bundl
 ## How it works
 
 - **Perspective** — Each star has a position and depth. As its depth decreases, its projected point moves outward from the center, grows, and brightens. Stars respawn at the far plane after passing the near plane.
-- **Trails and color** — AppKit draws each star and a short line toward its deeper projected position. A weighted palette gives most stars cool tones with occasional amber accents.
+- **Trails and color** — AppKit draws each star and a short line toward its deeper projected position. Both fields share a weighted palette. About 8.3% of ordinary stars are amber and 6.7% are soft green. Trails, halos, and twinkle rays use the star’s own color.
 - **Animation** — The view requests a 60 Hz update interval and advances by elapsed time. It caps the elapsed step to limit jumps after a stall and uses fewer stars in the preview.
 
 ## Reduce Motion
