@@ -599,8 +599,8 @@ final class AuroraStarfieldView: ScreenSaverView {
         let divider = NSBezierPath()
         divider.move(to: lowerLeft)
         divider.line(to: upperRight)
-        divider.lineWidth = 1.3
-        palette[0].withAlphaComponent(0.65).setStroke()
+        divider.lineWidth = 1.65
+        palette[0].withAlphaComponent(0.9).setStroke()
         divider.stroke()
     }
 
@@ -649,7 +649,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
         guard visible.contains(point) else { return }
         let proximity = 1 - star.depth
-        let radius = 0.4 + proximity * 1.65
+        let radius = (0.4 + proximity * 1.65) * (isPreview ? 1.45 : 1)
         let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
         if showTrails {
             let tail = project(star, depth: star.depth + trailDepth, center: center, focalLength: focalLength)
@@ -658,7 +658,8 @@ final class AuroraStarfieldView: ScreenSaverView {
             trail.line(to: point)
             trail.lineWidth = radius
             trail.lineCapStyle = .round
-            color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
+            let trailAlpha = isPreview ? 0.22 + proximity * 0.65 : 0.08 + proximity * 0.4
+            color.withAlphaComponent(trailAlpha).setStroke()
             trail.stroke()
         }
         if pulse > 0 {
@@ -669,7 +670,7 @@ final class AuroraStarfieldView: ScreenSaverView {
                                            width: 2 * glowRadius, height: 2 * glowRadius)).fill()
             }
         }
-        let alpha = 0.25 + proximity * 0.75
+        let alpha = isPreview ? 0.55 + proximity * 0.45 : 0.25 + proximity * 0.75
         let coreRadius = radius + 1.15 * pulse
         color.withAlphaComponent((alpha + (1 - alpha) * pulse) * opacity).setFill()
         NSBezierPath(ovalIn: NSRect(x: point.x - coreRadius, y: point.y - coreRadius,

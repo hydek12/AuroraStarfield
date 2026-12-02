@@ -26,7 +26,7 @@ If signature verification reports Finder metadata, rebuild in a local folder out
 ## Install, preview, and remove
 
 1. If you downloaded a release ZIP, unzip it first. Double-click `AuroraStarfield.saver` in Finder and choose installation for the current user.
-2. Open System Settings and search for **Screen Saver**. Select **Aurora Starfield** to see a diagonal preview. The upper-left half shows the outward-moving starfield and trails, and the lower-right half shows the still field. The preview pauses the flight animation when the saver is set to use reduced motion. You can also look under **Wallpaper → Screen Saver…**.
+2. Open System Settings and search for **Screen Saver**. Select **Aurora Starfield** to see a diagonal preview. The upper-left half shows the outward-moving starfield and trails, and the lower-right half shows the still field. The chooser preview pauses the flight animation when the saver is set to use reduced motion. During full-screen use, the selected motion mode fills the display. You can also look under **Wallpaper → Screen Saver…**.
 3. Click **Done** to close the inline preview. Move the pointer or press a key to dismiss the full-screen saver during normal use. macOS controls when the saver starts automatically and whether a password is required afterward.
 
 To update Aurora Starfield, select another screen saver, then open the new bundle in Finder. To uninstall, select another saver and move `AuroraStarfield.saver` from `~/Library/Screen Savers` to the Trash.
