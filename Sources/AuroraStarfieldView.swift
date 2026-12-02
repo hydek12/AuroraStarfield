@@ -83,6 +83,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1)
     ]
     private var stars: [Star] = []
+    private lazy var previewFlightStars = makeField(count: 200)
     private var twinkleBounds: NSRect?
     private var twinkleCandidates: [Int] = []
     private var remainingTwinkleTurns: [Int] = []
@@ -221,6 +222,13 @@ final class AuroraStarfieldView: ScreenSaverView {
         let now = ProcessInfo.processInfo.systemUptime
         let delta = min(now - (lastFrame ?? now), 0.05)
         lastFrame = now
+        if isPreview {
+            if !reduceMotion {
+                advanceFlight(&previewFlightStars, by: CGFloat(delta) * 0.29)
+                needsDisplay = true
+            }
+            return
+        }
         if tourActive != tourEnabled {
             tourActive = tourEnabled
             resetTour()
@@ -232,14 +240,17 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         if nextFieldTime != nil { resetReducedMotion() }
         if !skyFeatures.isEmpty { skyFeatures.removeAll() }
-        let distance = CGFloat(delta) * 0.29
-        for index in stars.indices {
-            stars[index].depth -= distance
-            if stars[index].depth < 0.12 {
-                stars[index] = Star(depth: 1)
+        advanceFlight(&stars, by: CGFloat(delta) * 0.29)
+        needsDisplay = true
+    }
+
+    private func advanceFlight(_ field: inout [Star], by distance: CGFloat) {
+        for index in field.indices {
+            field[index].depth -= distance
+            if field[index].depth < 0.12 {
+                field[index] = Star(depth: 1)
             }
         }
-        needsDisplay = true
     }
 
     private func makeField(count: Int) -> [Star] {
@@ -500,6 +511,10 @@ final class AuroraStarfieldView: ScreenSaverView {
         background.setFill()
         dirtyRect.fill()
         guard bounds.width > 0, bounds.height > 0 else { return }
+        if isPreview {
+            drawSplitPreview()
+            return
+        }
 
         let showTrails = !reduceMotion
         let now = lastFrame ?? 0
@@ -548,6 +563,47 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
     }
 
+    private func drawSplitPreview() {
+        let lowerLeft = NSPoint(x: bounds.minX, y: bounds.minY)
+        let upperRight = NSPoint(x: bounds.maxX, y: bounds.maxY)
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let focalLength = min(bounds.width, bounds.height) * 0.47
+        let visible = bounds.insetBy(dx: -8, dy: -8)
+
+        NSGraphicsContext.saveGraphicsState()
+        let flightClip = NSBezierPath()
+        flightClip.move(to: lowerLeft)
+        flightClip.line(to: NSPoint(x: bounds.minX, y: bounds.maxY))
+        flightClip.line(to: upperRight)
+        flightClip.close()
+        flightClip.addClip()
+        for star in previewFlightStars {
+            drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                     opacity: 1, showTrails: true, pulse: 0, trailDepth: 0.095)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGraphicsContext.saveGraphicsState()
+        let stillClip = NSBezierPath()
+        stillClip.move(to: lowerLeft)
+        stillClip.line(to: NSPoint(x: bounds.maxX, y: bounds.minY))
+        stillClip.line(to: upperRight)
+        stillClip.close()
+        stillClip.addClip()
+        for star in stars {
+            drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                     opacity: 1, showTrails: false, pulse: 0)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let divider = NSBezierPath()
+        divider.move(to: lowerLeft)
+        divider.line(to: upperRight)
+        divider.lineWidth = 1.3
+        palette[0].withAlphaComponent(0.65).setStroke()
+        divider.stroke()
+    }
+
     private func drawSkyFeature(_ figure: SkyFeature, center: NSPoint,
                                    focalLength: CGFloat, opacity: CGFloat) {
         guard opacity > 0 else { return }
@@ -588,7 +644,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     private func drawStar(_ star: Star, center: NSPoint, focalLength: CGFloat, visible: NSRect,
-                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat) {
+                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat, trailDepth: CGFloat = 0.035) {
         guard opacity > 0 else { return }
         let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
         guard visible.contains(point) else { return }
@@ -596,7 +652,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let radius = 0.4 + proximity * 1.65
         let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
         if showTrails {
-            let tail = project(star, depth: star.depth + 0.035, center: center, focalLength: focalLength)
+            let tail = project(star, depth: star.depth + trailDepth, center: center, focalLength: focalLength)
             let trail = NSBezierPath()
             trail.move(to: tail)
             trail.line(to: point)
