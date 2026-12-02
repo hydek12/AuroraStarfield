@@ -20,6 +20,26 @@ struct StillFieldRevealOdds {
     }
 }
 
+enum TwinkleShape {
+    case halo, diagonal, cross
+
+    init(roll: Int) {
+        switch roll {
+        case 0..<2: self = .diagonal
+        case 2..<4: self = .cross
+        default: self = .halo
+        }
+    }
+
+    var axes: [CGFloat] {
+        switch self {
+        case .halo: return []
+        case .diagonal: return [.pi / 4, 3 * .pi / 4]
+        case .cross: return [0, .pi / 2]
+        }
+    }
+}
+
 @objc(AuroraStarfieldView)
 final class AuroraStarfieldView: ScreenSaverView {
     private struct Star {
@@ -41,6 +61,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let index: Int
         let start: TimeInterval
         let duration: TimeInterval
+        let shape: TwinkleShape
 
         var end: TimeInterval { start + duration }
 
@@ -528,7 +549,8 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         let index = remainingTwinkleTurns.remove(at: nextTurn)
         previousTwinkleIndex = index
-        twinkle = StarTwinkle(index: index, start: now, duration: duration)
+        twinkle = StarTwinkle(index: index, start: now, duration: duration,
+                              shape: TwinkleShape(roll: Int.random(in: 0..<100)))
         needsDisplay = true
     }
 
@@ -583,7 +605,8 @@ final class AuroraStarfieldView: ScreenSaverView {
             } else {
                 drawStar(star, center: center, focalLength: focalLength, visible: visible,
                          opacity: oldOpacity, showTrails: showTrails,
-                         pulse: index == activeTwinkle?.index ? intensity : 0)
+                         pulse: index == activeTwinkle?.index ? intensity : 0,
+                         shape: index == activeTwinkle?.index ? activeTwinkle?.shape ?? .halo : .halo)
             }
         }
     }
@@ -669,7 +692,8 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     private func drawStar(_ star: Star, center: NSPoint, focalLength: CGFloat, visible: NSRect,
-                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat, trailDepth: CGFloat = 0.035) {
+                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat,
+                          shape: TwinkleShape = .halo, trailDepth: CGFloat = 0.035) {
         guard opacity > 0 else { return }
         let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
         guard visible.contains(point) else { return }
@@ -694,6 +718,23 @@ final class AuroraStarfieldView: ScreenSaverView {
                 NSBezierPath(ovalIn: NSRect(x: point.x - glowRadius, y: point.y - glowRadius,
                                            width: 2 * glowRadius, height: 2 * glowRadius)).fill()
             }
+        }
+        if pulse > 0 && shape != .halo {
+            let rays = NSBezierPath()
+            for (index, axis) in shape.axes.enumerated() {
+                let length = (index == 0 ? 7.0 : 6.0) * pulse
+                let dx = cos(axis) * length
+                let dy = sin(axis) * length
+                rays.move(to: NSPoint(x: point.x - dx, y: point.y - dy))
+                rays.line(to: NSPoint(x: point.x + dx, y: point.y + dy))
+            }
+            rays.lineCapStyle = .round
+            rays.lineWidth = 2
+            color.withAlphaComponent(0.28 * pulse).setStroke()
+            rays.stroke()
+            rays.lineWidth = 0.8
+            color.withAlphaComponent(0.82 * pulse).setStroke()
+            rays.stroke()
         }
         let alpha = isPreview ? 0.55 + proximity * 0.45 : 0.25 + proximity * 0.75
         let coreRadius = radius + 1.15 * pulse
