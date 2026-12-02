@@ -1,6 +1,25 @@
 import AppKit
 import ScreenSaver
 
+struct StillFieldRevealOdds {
+    enum Reveal { case miss, constellation, object }
+
+    // Basis points give exact quarter-percent increments with a single draw.
+    private(set) var constellation = 100
+    private(set) var object = 50
+
+    func reveal(for roll: Int) -> Reveal {
+        if roll < constellation { return .constellation }
+        if roll < constellation + object { return .object }
+        return .miss
+    }
+
+    mutating func record(_ outcome: Reveal) {
+        constellation = outcome == .constellation ? 100 : min(constellation + 50, 500)
+        object = outcome == .object ? 50 : min(object + 25, 250)
+    }
+}
+
 @objc(AuroraStarfieldView)
 final class AuroraStarfieldView: ScreenSaverView {
     private struct Star {
@@ -68,6 +87,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         static let duration: TimeInterval = 4
         let replacements: [Int: Star]
         let skyFeatures: [SkyFeature]
+        let revealOutcome: StillFieldRevealOdds.Reveal
         let start: TimeInterval
 
         func progress(at now: TimeInterval) -> CGFloat {
@@ -95,6 +115,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var skyFeatures: [SkyFeature] = []
     private var lastFrame: TimeInterval?
     private static let tourKey = "RunStillFieldTour"
+    private var revealOdds = StillFieldRevealOdds()
     private var tourActive = false
     private var tourTurn = 0
     private var tourConstellationIndex = 0
@@ -206,6 +227,7 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     override func startAnimation() {
         lastFrame = nil
+        revealOdds = StillFieldRevealOdds()
         resetReducedMotion()
         tourActive = tourEnabled
         resetTour()
@@ -325,14 +347,15 @@ final class AuroraStarfieldView: ScreenSaverView {
         let retainedMembers = Set(lingering.flatMap { $0.members })
         let outgoingMembers = Set(skyFeatures.flatMap { $0.members }).subtracting(retainedMembers)
         let additional = visible.filter { !outgoingMembers.contains($0) && !retainedMembers.contains($0) }.shuffled()
-        let reveal = tourActive ? (tourTurn % 3 == 0 && !tourConstellations.isEmpty ? 0 : 2)
-            : Int.random(in: 0..<200)
+        let reveal: StillFieldRevealOdds.Reveal = tourActive
+            ? (tourTurn % 3 == 0 && !tourConstellations.isEmpty ? .constellation : .object)
+            : revealOdds.reveal(for: Int.random(in: 0..<10_000))
         let figure: ConstellationFigure?
         let object: AstronomicalObject?
-        if skyFeatures.count < 3 && reveal < 2 {
+        if skyFeatures.count < 3 && reveal == .constellation {
             figure = tourActive ? tourConstellations[tourConstellationIndex] : Self.constellations.randomElement()
             object = nil
-        } else if skyFeatures.count < 3 && reveal == 2 {
+        } else if skyFeatures.count < 3 && reveal == .object {
             figure = nil
             object = tourActive ? tourObjects[tourObjectIndex] : AstronomicalObject.catalog.randomElement()
         } else {
@@ -393,7 +416,8 @@ final class AuroraStarfieldView: ScreenSaverView {
                 tourObjectIndex = (tourObjectIndex + 1) % tourObjects.count
             }
         }
-        return FieldTransition(replacements: replacements, skyFeatures: nextFeatures, start: now)
+        let outcome: StillFieldRevealOdds.Reveal = nextFeatures.count > lingering.count ? reveal : .miss
+        return FieldTransition(replacements: replacements, skyFeatures: nextFeatures, revealOutcome: outcome, start: now)
     }
 
     private func resetReducedMotion() {
@@ -419,6 +443,7 @@ final class AuroraStarfieldView: ScreenSaverView {
                 }
                 resetReducedMotion()
                 skyFeatures = transition.skyFeatures
+                if !tourActive { revealOdds.record(transition.revealOutcome) }
                 nextFieldTime = transition.start + (tourActive ? 8 : .random(in: 25...45))
             }
             needsDisplay = true
