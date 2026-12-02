@@ -1,20 +1,91 @@
 import AppKit
 import ScreenSaver
 
+struct StillFieldRevealOdds {
+    enum Reveal { case miss, constellation, object }
+
+    // Basis points give exact quarter-percent increments with a single draw.
+    private(set) var constellation = 100
+    private(set) var object = 50
+
+    func reveal(for roll: Int) -> Reveal {
+        if roll < constellation { return .constellation }
+        if roll < constellation + object { return .object }
+        return .miss
+    }
+
+    mutating func record(_ outcome: Reveal) {
+        constellation = outcome == .constellation ? 100 : min(constellation + 50, 500)
+        object = outcome == .object ? 50 : min(object + 25, 250)
+    }
+}
+
+enum StarColor: Int {
+    case paleBlue, blue, amber, softGreen
+
+    init(roll: Int) {
+        switch roll {
+        case 0..<74: self = .paleBlue
+        case 74..<102: self = .blue
+        case 102..<112: self = .amber
+        default: self = .softGreen
+        }
+    }
+}
+
+enum TwinkleShape {
+    case halo, diagonal, cross
+
+    var axes: [CGFloat] {
+        switch self {
+        case .halo: return []
+        case .diagonal: return [.pi / 4, 3 * .pi / 4]
+        case .cross: return [0, .pi / 2]
+        }
+    }
+}
+
+struct ShapedTwinkleOdds {
+    private(set) var chance = 2
+    private var previousShape: TwinkleShape?
+    private var repeatCount = 0
+
+    mutating func next(roll: Int, preferCross: Bool) -> TwinkleShape {
+        guard roll < chance else {
+            chance = min(chance + 1, 8)
+            return .halo
+        }
+
+        chance = 2
+        let shape: TwinkleShape
+        if repeatCount >= 2, let previousShape {
+            shape = previousShape == .cross ? .diagonal : .cross
+        } else {
+            shape = preferCross ? .cross : .diagonal
+        }
+        repeatCount = previousShape == shape ? repeatCount + 1 : 1
+        previousShape = shape
+        return shape
+    }
+}
+
 @objc(AuroraStarfieldView)
 final class AuroraStarfieldView: ScreenSaverView {
     private struct Star {
         let x: CGFloat
         let y: CGFloat
         var depth: CGFloat
-        let color: Int
+        let color: StarColor
+        let redInStillField: Bool
 
         init(depth: CGFloat, x: CGFloat = .random(in: -1...1), y: CGFloat = .random(in: -1...1),
-             color: Int = .random(in: 0..<12)) {
+             color: StarColor = StarColor(roll: Int.random(in: 0..<120)),
+             redInStillField: Bool = Int.random(in: 0..<200) == 0) {
             self.x = x
             self.y = y
             self.depth = depth
             self.color = color
+            self.redInStillField = redInStillField
         }
     }
 
@@ -22,6 +93,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let index: Int
         let start: TimeInterval
         let duration: TimeInterval
+        let shape: TwinkleShape
 
         var end: TimeInterval { start + duration }
 
@@ -68,6 +140,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         static let duration: TimeInterval = 4
         let replacements: [Int: Star]
         let skyFeatures: [SkyFeature]
+        let revealOutcome: StillFieldRevealOdds.Reveal
         let start: TimeInterval
 
         func progress(at now: TimeInterval) -> CGFloat {
@@ -77,12 +150,15 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     private let background = NSColor(srgbRed: 0.014, green: 0.022, blue: 0.054, alpha: 1)
+    private let stillRed = NSColor(srgbRed: 0.91, green: 0.40, blue: 0.43, alpha: 1)
     private let palette = [
         NSColor(srgbRed: 0.73, green: 0.84, blue: 1, alpha: 1),
         NSColor(srgbRed: 0.41, green: 0.66, blue: 1, alpha: 1),
-        NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1)
+        NSColor(srgbRed: 1, green: 0.73, blue: 0.46, alpha: 1),
+        NSColor(srgbRed: 0.56, green: 0.86, blue: 0.68, alpha: 1)
     ]
     private var stars: [Star] = []
+    private lazy var previewFlightStars = makeField(count: 200)
     private var twinkleBounds: NSRect?
     private var twinkleCandidates: [Int] = []
     private var remainingTwinkleTurns: [Int] = []
@@ -93,16 +169,28 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var fieldTransition: FieldTransition?
     private var skyFeatures: [SkyFeature] = []
     private var lastFrame: TimeInterval?
+    private static let tourKey = "RunStillFieldTour"
+    private var revealOdds = StillFieldRevealOdds()
+    private var shapedTwinkleOdds = ShapedTwinkleOdds()
+    private var tourActive = false
+    private var tourTurn = 0
+    private var tourConstellationIndex = 0
+    private var tourObjectIndex = 0
+    private lazy var tourConstellations = Self.constellations.shuffled()
+    private lazy var tourObjects = AstronomicalObject.catalog.shuffled()
+    private var tourEnabled: Bool { preferences?.bool(forKey: Self.tourKey) == true }
     private static let reduceMotionOverrideKey = "AlwaysUseReducedMotion"
     private let preferences = Bundle(for: AuroraStarfieldView.self).bundleIdentifier
         .flatMap { ScreenSaverDefaults(forModuleWithName: $0) }
     private var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
+        tourEnabled || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
             preferences?.bool(forKey: Self.reduceMotionOverrideKey) == true
     }
 
     private lazy var reduceMotionCheckbox = NSButton(
         checkboxWithTitle: "Always use Reduce Motion in Aurora Starfield", target: nil, action: nil)
+    private lazy var tourCheckbox = NSButton(
+        checkboxWithTitle: "Run Still Field Tour", target: nil, action: nil)
     private lazy var optionsWindow = makeOptionsWindow()
 
     override init?(frame: NSRect, isPreview: Bool) {
@@ -124,13 +212,14 @@ final class AuroraStarfieldView: ScreenSaverView {
     override var configureSheet: NSWindow? {
         if !optionsWindow.isVisible {
             reduceMotionCheckbox.isEnabled = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            tourCheckbox.state = tourEnabled ? .on : .off
             reduceMotionCheckbox.state = preferences?.bool(forKey: Self.reduceMotionOverrideKey) == true ? .on : .off
         }
         return optionsWindow
     }
 
     private func makeOptionsWindow() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 150),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 226),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Aurora Starfield Options"
         window.isReleasedWhenClosed = false
@@ -138,6 +227,9 @@ final class AuroraStarfieldView: ScreenSaverView {
         let description = NSTextField(wrappingLabelWithString:
             "Use the still starfield even when Reduce Motion is off in System Settings. When macOS Reduce Motion is on, Aurora Starfield always follows it.")
         description.textColor = .secondaryLabelColor
+        let tourDescription = NSTextField(wrappingLabelWithString:
+            "Use the still field and show a rotating selection of constellations, planets, and deep-field objects while the saver runs.")
+        tourDescription.textColor = .secondaryLabelColor
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelOptions(_:)))
         cancel.keyEquivalent = "\u{1b}"
         let done = NSButton(title: "Done", target: self, action: #selector(saveOptions(_:)))
@@ -146,7 +238,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         buttons.spacing = 8
 
         guard let content = window.contentView else { return window }
-        for control in [reduceMotionCheckbox, description, buttons] as [NSView] {
+        for control in [reduceMotionCheckbox, description, tourCheckbox, tourDescription, buttons] as [NSView] {
             control.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(control)
         }
@@ -156,6 +248,11 @@ final class AuroraStarfieldView: ScreenSaverView {
             description.leadingAnchor.constraint(equalTo: reduceMotionCheckbox.leadingAnchor),
             description.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
             description.topAnchor.constraint(equalTo: reduceMotionCheckbox.bottomAnchor, constant: 9),
+            tourCheckbox.leadingAnchor.constraint(equalTo: reduceMotionCheckbox.leadingAnchor),
+            tourCheckbox.topAnchor.constraint(equalTo: description.bottomAnchor, constant: 15),
+            tourDescription.leadingAnchor.constraint(equalTo: description.leadingAnchor),
+            tourDescription.trailingAnchor.constraint(equalTo: description.trailingAnchor),
+            tourDescription.topAnchor.constraint(equalTo: tourCheckbox.bottomAnchor, constant: 9),
             buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
             buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -17)
         ])
@@ -169,8 +266,9 @@ final class AuroraStarfieldView: ScreenSaverView {
     @objc private func saveOptions(_ sender: NSButton) {
         if reduceMotionCheckbox.isEnabled {
             preferences?.set(reduceMotionCheckbox.state == .on, forKey: Self.reduceMotionOverrideKey)
-            _ = preferences?.synchronize()
         }
+        preferences?.set(tourCheckbox.state == .on, forKey: Self.tourKey)
+        _ = preferences?.synchronize()
         needsDisplay = true
         closeOptions()
     }
@@ -185,7 +283,11 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     override func startAnimation() {
         lastFrame = nil
+        revealOdds = StillFieldRevealOdds()
+        shapedTwinkleOdds = ShapedTwinkleOdds()
         resetReducedMotion()
+        tourActive = tourEnabled
+        resetTour()
         super.startAnimation()
     }
 
@@ -199,20 +301,35 @@ final class AuroraStarfieldView: ScreenSaverView {
         let now = ProcessInfo.processInfo.systemUptime
         let delta = min(now - (lastFrame ?? now), 0.05)
         lastFrame = now
+        if isPreview {
+            if !reduceMotion {
+                advanceFlight(&previewFlightStars, by: CGFloat(delta) * 0.29)
+                needsDisplay = true
+            }
+            return
+        }
+        if tourActive != tourEnabled {
+            tourActive = tourEnabled
+            resetTour()
+            resetReducedMotion()
+        }
         if reduceMotion {
             advanceReducedMotion(at: now)
             return
         }
         if nextFieldTime != nil { resetReducedMotion() }
         if !skyFeatures.isEmpty { skyFeatures.removeAll() }
-        let distance = CGFloat(delta) * 0.29
-        for index in stars.indices {
-            stars[index].depth -= distance
-            if stars[index].depth < 0.12 {
-                stars[index] = Star(depth: 1)
+        advanceFlight(&stars, by: CGFloat(delta) * 0.29)
+        needsDisplay = true
+    }
+
+    private func advanceFlight(_ field: inout [Star], by distance: CGFloat) {
+        for index in field.indices {
+            field[index].depth -= distance
+            if field[index].depth < 0.12 {
+                field[index] = Star(depth: 1)
             }
         }
-        needsDisplay = true
     }
 
     private func makeField(count: Int) -> [Star] {
@@ -261,6 +378,14 @@ final class AuroraStarfieldView: ScreenSaverView {
         return nil
     }
 
+    private func resetTour() {
+        tourTurn = 0
+        tourConstellationIndex = 0
+        tourObjectIndex = 0
+        tourConstellations.shuffle()
+        tourObjects.shuffle()
+    }
+
     private func makeTransition(at now: TimeInterval) -> FieldTransition? {
         let interior = bounds.insetBy(dx: 7, dy: 7)
         guard interior.width > 0, interior.height > 0 else { return nil }
@@ -272,15 +397,28 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         guard !visible.isEmpty else { return nil }
         let lingering = skyFeatures.filter { feature in
+            if tourActive { return feature.object != nil && tourTurn % 3 == 2 }
             let lingerChance = feature.object == nil ? 5 : 25
             return Int.random(in: 0..<100) < lingerChance
         }
         let retainedMembers = Set(lingering.flatMap { $0.members })
         let outgoingMembers = Set(skyFeatures.flatMap { $0.members }).subtracting(retainedMembers)
         let additional = visible.filter { !outgoingMembers.contains($0) && !retainedMembers.contains($0) }.shuffled()
-        let reveal = Int.random(in: 0..<200)
-        let figure = skyFeatures.count < 3 && reveal < 2 ? Self.constellations.randomElement() : nil
-        let object = skyFeatures.count < 3 && reveal == 2 ? AstronomicalObject.catalog.randomElement() : nil
+        let reveal: StillFieldRevealOdds.Reveal = tourActive
+            ? (tourTurn % 3 == 0 && !tourConstellations.isEmpty ? .constellation : .object)
+            : revealOdds.reveal(for: Int.random(in: 0..<10_000))
+        let figure: ConstellationFigure?
+        let object: AstronomicalObject?
+        if skyFeatures.count < 3 && reveal == .constellation {
+            figure = tourActive ? tourConstellations[tourConstellationIndex] : Self.constellations.randomElement()
+            object = nil
+        } else if skyFeatures.count < 3 && reveal == .object {
+            figure = nil
+            object = tourActive ? tourObjects[tourObjectIndex] : AstronomicalObject.catalog.randomElement()
+        } else {
+            figure = nil
+            object = nil
+        }
         let placement = figure.flatMap {
             $0.points.count <= outgoingMembers.count + additional.count
                 ? placeFigure($0, in: interior, focalLength: focalLength,
@@ -292,7 +430,8 @@ final class AuroraStarfieldView: ScreenSaverView {
         let replacements = Dictionary(uniqueKeysWithValues: selected.enumerated().map { offset, index in
             if offset < pattern.count {
                 let point = pattern[offset]
-                return (index, Star(depth: 0.25, x: point.x * 0.25, y: point.y * 0.25, color: 0))
+                return (index, Star(depth: 0.25, x: point.x * 0.25, y: point.y * 0.25,
+                                    color: .paleBlue, redInStillField: false))
             }
             let depth = CGFloat.random(in: 0.15...1)
             let horizontal = min(1, interior.width * 0.5 * depth / focalLength)
@@ -327,7 +466,16 @@ final class AuroraStarfieldView: ScreenSaverView {
                                                object: (object, center, (high.x - low.x) * 0.30)))
             }
         }
-        return FieldTransition(replacements: replacements, skyFeatures: nextFeatures, start: now)
+        if tourActive, nextFeatures.count > lingering.count {
+            tourTurn += 1
+            if figure != nil {
+                tourConstellationIndex = (tourConstellationIndex + 1) % tourConstellations.count
+            } else {
+                tourObjectIndex = (tourObjectIndex + 1) % tourObjects.count
+            }
+        }
+        let outcome: StillFieldRevealOdds.Reveal = nextFeatures.count > lingering.count ? reveal : .miss
+        return FieldTransition(replacements: replacements, skyFeatures: nextFeatures, revealOutcome: outcome, start: now)
     }
 
     private func resetReducedMotion() {
@@ -344,7 +492,7 @@ final class AuroraStarfieldView: ScreenSaverView {
 
     private func advanceReducedMotion(at now: TimeInterval) {
         if nextFieldTime == nil {
-            nextFieldTime = now + .random(in: 25...45)
+            nextFieldTime = now + (tourActive ? 1 : .random(in: 25...45))
         }
         if let transition = fieldTransition {
             if now >= transition.start + FieldTransition.duration {
@@ -353,7 +501,8 @@ final class AuroraStarfieldView: ScreenSaverView {
                 }
                 resetReducedMotion()
                 skyFeatures = transition.skyFeatures
-                nextFieldTime = transition.start + .random(in: 25...45)
+                if !tourActive { revealOdds.record(transition.revealOutcome) }
+                nextFieldTime = transition.start + (tourActive ? 8 : .random(in: 25...45))
             }
             needsDisplay = true
             return
@@ -361,7 +510,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         guard let nextFieldTime else { return }
         if now >= nextFieldTime {
             guard let transition = makeTransition(at: now) else {
-                self.nextFieldTime = now + .random(in: 25...45)
+                self.nextFieldTime = now + (tourActive ? 8 : .random(in: 25...45))
                 return
             }
             twinkle = nil
@@ -400,6 +549,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         if twinkleBounds != bounds {
             let visible = stars.indices.compactMap { index -> (Int, NSPoint)? in
                 let star = stars[index]
+                guard !star.redInStillField else { return nil }
                 let position = NSPoint(x: star.x / star.depth, y: star.y / star.depth)
                 let haloMargin = 8 / focalLength
                 if self.skyFeatures.contains(where: { $0.members.contains(index) ||
@@ -437,7 +587,9 @@ final class AuroraStarfieldView: ScreenSaverView {
         }
         let index = remainingTwinkleTurns.remove(at: nextTurn)
         previousTwinkleIndex = index
-        twinkle = StarTwinkle(index: index, start: now, duration: duration)
+        twinkle = StarTwinkle(index: index, start: now, duration: duration,
+                              shape: shapedTwinkleOdds.next(roll: Int.random(in: 0..<100),
+                                                          preferCross: Bool.random()))
         needsDisplay = true
     }
 
@@ -445,6 +597,10 @@ final class AuroraStarfieldView: ScreenSaverView {
         background.setFill()
         dirtyRect.fill()
         guard bounds.width > 0, bounds.height > 0 else { return }
+        if isPreview {
+            drawSplitPreview()
+            return
+        }
 
         let showTrails = !reduceMotion
         let now = lastFrame ?? 0
@@ -488,9 +644,51 @@ final class AuroraStarfieldView: ScreenSaverView {
             } else {
                 drawStar(star, center: center, focalLength: focalLength, visible: visible,
                          opacity: oldOpacity, showTrails: showTrails,
-                         pulse: index == activeTwinkle?.index ? intensity : 0)
+                         pulse: index == activeTwinkle?.index ? intensity : 0,
+                         shape: index == activeTwinkle?.index ? activeTwinkle?.shape ?? .halo : .halo)
             }
         }
+    }
+
+    private func drawSplitPreview() {
+        let lowerLeft = NSPoint(x: bounds.minX, y: bounds.minY)
+        let upperRight = NSPoint(x: bounds.maxX, y: bounds.maxY)
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let focalLength = min(bounds.width, bounds.height) * 0.47
+        let visible = bounds.insetBy(dx: -8, dy: -8)
+
+        NSGraphicsContext.saveGraphicsState()
+        let flightClip = NSBezierPath()
+        flightClip.move(to: lowerLeft)
+        flightClip.line(to: NSPoint(x: bounds.minX, y: bounds.maxY))
+        flightClip.line(to: upperRight)
+        flightClip.close()
+        flightClip.addClip()
+        for star in previewFlightStars {
+            drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                     opacity: 1, showTrails: true, pulse: 0, trailDepth: 0.095)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGraphicsContext.saveGraphicsState()
+        let stillClip = NSBezierPath()
+        stillClip.move(to: lowerLeft)
+        stillClip.line(to: NSPoint(x: bounds.maxX, y: bounds.minY))
+        stillClip.line(to: upperRight)
+        stillClip.close()
+        stillClip.addClip()
+        for star in stars {
+            drawStar(star, center: center, focalLength: focalLength, visible: visible,
+                     opacity: 1, showTrails: false, pulse: 0)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let divider = NSBezierPath()
+        divider.move(to: lowerLeft)
+        divider.line(to: upperRight)
+        divider.lineWidth = 1.65
+        palette[0].withAlphaComponent(0.9).setStroke()
+        divider.stroke()
     }
 
     private func drawSkyFeature(_ figure: SkyFeature, center: NSPoint,
@@ -533,21 +731,23 @@ final class AuroraStarfieldView: ScreenSaverView {
     }
 
     private func drawStar(_ star: Star, center: NSPoint, focalLength: CGFloat, visible: NSRect,
-                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat) {
+                          opacity: CGFloat, showTrails: Bool, pulse: CGFloat,
+                          shape: TwinkleShape = .halo, trailDepth: CGFloat = 0.035) {
         guard opacity > 0 else { return }
         let point = project(star, depth: star.depth, center: center, focalLength: focalLength)
         guard visible.contains(point) else { return }
         let proximity = 1 - star.depth
-        let radius = 0.4 + proximity * 1.65
-        let color = palette[star.color < 8 ? 0 : star.color < 11 ? 1 : 2]
+        let radius = (0.4 + proximity * 1.65) * (isPreview ? 1.45 : 1)
+        let color = !showTrails && star.redInStillField ? stillRed : palette[star.color.rawValue]
         if showTrails {
-            let tail = project(star, depth: star.depth + 0.035, center: center, focalLength: focalLength)
+            let tail = project(star, depth: star.depth + trailDepth, center: center, focalLength: focalLength)
             let trail = NSBezierPath()
             trail.move(to: tail)
             trail.line(to: point)
             trail.lineWidth = radius
             trail.lineCapStyle = .round
-            color.withAlphaComponent(0.08 + proximity * 0.4).setStroke()
+            let trailAlpha = isPreview ? 0.22 + proximity * 0.65 : 0.08 + proximity * 0.4
+            color.withAlphaComponent(trailAlpha).setStroke()
             trail.stroke()
         }
         if pulse > 0 {
@@ -558,7 +758,24 @@ final class AuroraStarfieldView: ScreenSaverView {
                                            width: 2 * glowRadius, height: 2 * glowRadius)).fill()
             }
         }
-        let alpha = 0.25 + proximity * 0.75
+        if pulse > 0 && shape != .halo {
+            let rays = NSBezierPath()
+            for (index, axis) in shape.axes.enumerated() {
+                let length = (index == 0 ? 7.0 : 6.0) * pulse
+                let dx = cos(axis) * length
+                let dy = sin(axis) * length
+                rays.move(to: NSPoint(x: point.x - dx, y: point.y - dy))
+                rays.line(to: NSPoint(x: point.x + dx, y: point.y + dy))
+            }
+            rays.lineCapStyle = .round
+            rays.lineWidth = 2
+            color.withAlphaComponent(0.28 * pulse).setStroke()
+            rays.stroke()
+            rays.lineWidth = 0.8
+            color.withAlphaComponent(0.82 * pulse).setStroke()
+            rays.stroke()
+        }
+        let alpha = isPreview ? 0.55 + proximity * 0.45 : 0.25 + proximity * 0.75
         let coreRadius = radius + 1.15 * pulse
         color.withAlphaComponent((alpha + (1 - alpha) * pulse) * opacity).setFill()
         NSBezierPath(ovalIn: NSRect(x: point.x - coreRadius, y: point.y - coreRadius,
