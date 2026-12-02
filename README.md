@@ -43,16 +43,35 @@ Aurora Starfield uses the still starfield when **System Settings → Accessibili
 
 **Options…** stays available in Screen Saver settings whether the checkbox is on or off. When macOS Reduce Motion is on, the checkbox is disabled and the still field is always used. When macOS Reduce Motion, the override, and the tour are all off, the saver uses the outward-moving starfield and trails.
 
-About 0.5% of ordinary stars appear soft red in the still field. Red stars never twinkle.
+In **Options…**, check **Run Still Field Tour** and click **Done** to run the tour whenever the saver is active. Turning the tour off restores the regular motion preference and, if the saver is still, the standard reveal rates.
 
-### Still Field Tour
+## Mode timing and reveal rates
 
-In **Options…**, check **Run Still Field Tour** and click **Done**. The active saver uses the still field regardless of the macOS Reduce Motion setting. The tour starts shortly after the saver opens and crossfades to a new exhibit about every eight seconds, cycling through the constellations and astronomical objects. Turn the tour off to return to the usual motion setting and, in the still field, the ordinary rare reveal odds.
+| Event | Moving Field | Still Field | Still Field Tour |
+| --- | --- | --- | --- |
+| Field motion | Continuous outward flight with trails | Fixed star positions | Fixed star positions |
+| Crossfade | — | Every 25–45 seconds | First after about one second, then about every eight seconds |
+| Stars replaced | Respawn individually at the far plane | About 10% of visible stars over four seconds | Same four-second crossfade |
+| Constellation reveals | — | Starts at 1% per crossfade, rises by 0.5 percentage points per miss, caps at 5% | One constellation followed by two astronomical objects in a shuffled rotation |
+| Astronomical object reveals | — | Starts at 0.5% per crossfade, rises by 0.25 percentage points per miss, caps at 2.5% | Two objects per three-exhibit rotation |
+| Lingering | — | 5% for each visible constellation and 25% for each visible astronomical object per crossfade | The first object in each pair can stay alongside the second |
+| Twinkles | — | One eligible star at a time between crossfades | Same twinkle rules as Still Field |
 
-- **Single-star twinkles.** Up to a quarter of the visible stars are selected, with at least 24 points between them and more space on larger displays. One star at a time brightens, gains a soft halo, and settles back to its usual brightness. The combined chance of adding X- or plus-shaped rays starts at 2%, rises by one percentage point after each halo-only twinkle, and caps at 8%. A shaped twinkle resets the chance to 2%. The shapes are equally likely unless the last two shaped twinkles matched, in which case the next shaped twinkle uses the opposite shape. Both variants use the star’s own color. A random pause of 50 ms to 3 seconds separates turns, and the order is reshuffled after each round.
-- **Field crossfades.** Every 25 to 45 seconds, about 10% of the visible stars are replaced. The outgoing stars fade out over four seconds while the same number of new stars fade in at the same rate. The other stars keep their positions and brightness. Twinkling pauses during the transition and resumes with a spaced subset of the updated field.
-- **Rare constellation reveals.** The reveal chance starts at 1% per crossfade. Each crossfade without a constellation adds 0.5 percentage points, up to 5%. A new reveal resets the chance to 1%. The figure is chosen uniformly from all 88 IAU constellations. Each figure spans a randomly selected 17–21% of the usable shorter screen edge and appears at a random spot with space for its label and clearing. Soft blue lines connect the stars in the catalog’s traditional figure, with the constellation name just below. Both fade in and out with the figure. Up to three background stars can stay near the edge of each clearing, with the figure and label kept clear. Twinkles stay outside the patch. Each visible constellation has a 5% chance to linger through the next crossfade. A new figure can appear in a separate patch, with at most three visible at once. The background returns when a figure leaves. A large figure can take more than the usual 10% of visible stars so its full shape fits.
-- **Rare astronomical objects.** The reveal chance starts at 0.5% per crossfade. Each crossfade without an object adds 0.25 percentage points, up to 2.5%. A new reveal resets the chance to 0.5%. These odds are tracked independently of constellation reveals. The objects appear as small, unlabeled illustrations. Only constellations carry name labels. The catalog includes all eight planets and five recognized dwarf planets, plus spiral, elliptical, irregular, and merging galaxies and a gravitational lens. Deep-field objects are procedural illustrations inspired by Hubble observations. Each object has a 25% chance to linger through the next crossfade. [NASA planet and dwarf planet list](https://science.nasa.gov/solar-system/planets/) · [Hubble examples](https://science.nasa.gov/missions/hubble/hubble-observes-cosmic-contortions/)
+Standard still-field reveal odds are tracked independently. A new reveal resets that feature’s chance to its starting value. A feature that lingers does not count as a new reveal. Large constellations can use more than the usual 10% of visible stars, and at most three features can share the screen.
+
+### Twinkle timing in both still modes
+
+- Up to a quarter of eligible visible stars take turns, spaced at least 24 points apart with more space on larger displays. Red stars never twinkle.
+- Each pulse lasts 0.9–1.35 seconds. A random pause of 50 ms to 3 seconds follows before another star can start. Twinkles pause during crossfades and stay outside the cleared patches around figures.
+- The combined chance of X- or +-shaped rays starts at 2%, rises by one percentage point after each halo-only twinkle, and caps at 8%. A shaped twinkle resets the chance to 2%. X and + are equally likely unless the last two shaped twinkles matched. The next shaped twinkle then uses the opposite shape. All rays match the star’s color.
+
+### Star colors and sky features
+
+The moving field’s ordinary stars are about 61.7% pale blue, 23.3% blue, 8.3% amber, and 6.7% soft green. Both still modes use the same mix, with about 0.5% of ordinary stars rendered soft red instead. Trails, halos, and rays follow the star’s color.
+
+Constellations span about 17–21% of the usable shorter screen edge and appear in randomly placed clearings. Soft blue lines join the stars, and a label names the figure. Up to three background stars can remain around each clearing’s edge.
+
+The unlabeled astronomical objects include all eight planets and five recognized dwarf planets, plus spiral, elliptical, irregular, and merging galaxies and a gravitational lens. Deep-field objects are procedural illustrations inspired by Hubble observations. [NASA planet and dwarf planet list](https://science.nasa.gov/solar-system/planets/) · [Hubble examples](https://science.nasa.gov/missions/hubble/hubble-observes-cosmic-contortions/)
 
 Constellation figures use projected star positions from the BSD-licensed d3-celestial line data. The IAU defines the constellation regions, while the illustrated figures follow the source catalog. Both parts of Serpens are included as one constellation. [IAU constellation list](https://www.iau.org/IAU/Astronomy-FAQs/Constellations.aspx) · [Pinned source data](https://github.com/ofrohn/d3-celestial/blob/7e720a3de062059d4c5400a379146a601d9010e0/data/constellations.lines.json) · [License](Sources/ConstellationDataLicense.txt)
 
