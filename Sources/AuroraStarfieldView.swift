@@ -372,6 +372,7 @@ final class AuroraStarfieldView: ScreenSaverView {
     private var nextDiffuseTime: TimeInterval?
     private var lastFrame: TimeInterval?
     private static let tourKey = "RunStillFieldTour"
+    private static let tourRevealInterval: ClosedRange<TimeInterval> = 10...15
     private var revealOdds = StillFieldRevealOdds()
     private var crimsonStarOdds = CrimsonStarOdds()
     private var shapedTwinkleOdds = ShapedTwinkleOdds()
@@ -828,7 +829,7 @@ final class AuroraStarfieldView: ScreenSaverView {
             nextFieldTime = now + (isPreview ? 1 : .random(in: 25...45))
         }
         if tourActive && nextTourRevealTime == nil {
-            nextTourRevealTime = now + (isPreview ? 1 : .random(in: 5...15))
+            nextTourRevealTime = now + (isPreview ? 1 : .random(in: Self.tourRevealInterval))
         }
         if let transition = fieldTransition {
             if now >= transition.start + FieldTransition.duration {
@@ -856,7 +857,7 @@ final class AuroraStarfieldView: ScreenSaverView {
         let deadline = min(nextFieldTime, revealDeadline)
         if now >= deadline {
             let isTourReveal = revealDeadline <= nextFieldTime
-            if isTourReveal { nextTourRevealTime = now + TimeInterval.random(in: 5...15) }
+            if isTourReveal { nextTourRevealTime = now + TimeInterval.random(in: Self.tourRevealInterval) }
             guard let transition = makeTransition(at: now, isTourReveal: isTourReveal) else {
                 if !isTourReveal { self.nextFieldTime = now + TimeInterval.random(in: 25...45) }
                 return
